@@ -6,6 +6,7 @@ import { getPasswordSignInOutcome } from "@/features/auth/fragment-flow.mjs";
 import { buildSupabaseGoogleOAuthOptions } from "@/features/auth/oauth-error-flow.mjs";
 import { safeNextPath } from "@/features/auth/safe-next";
 import { getSupabasePublicConfig } from "@/lib/supabase/config";
+import { buildPasswordSignInDiagnostic } from "@/lib/supabase/password-sign-in-diagnostics.mjs";
 import { createClient } from "@/lib/supabase/server";
 
 export type PasswordSignInError =
@@ -14,6 +15,36 @@ export type PasswordSignInError =
   | "unavailable";
 
 export type PasswordSignInState = { error: PasswordSignInError | null };
+
+function getSafeSupabaseErrorCode(error: unknown): string | null {
+  if (!error || typeof error !== "object" || !("code" in error)) return null;
+
+  const code = error.code;
+  return typeof code === "string" && /^[a-z0-9_-]{1,64}$/i.test(code)
+    ? code
+    : null;
+}
+
+// Temporary diagnostics stay server-side and are disabled outside Vercel Preview.
+function logPreviewPasswordSignInFailure(
+  stage: string,
+  errorCode: string | null = null,
+): void {
+  const diagnostic = buildPasswordSignInDiagnostic({
+    vercelEnv: process.env.VERCEL_ENV,
+    stage,
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    hasSupabaseUrl: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
+    hasPublishableKey: Boolean(
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    ),
+    errorCode,
+  });
+
+  if (diagnostic) {
+    console.warn("[pixzer-auth-preview] password sign-in diagnostic", diagnostic);
+  }
+}
 
 export async function signInWithPasswordAction(
   _previousState: PasswordSignInState,
@@ -30,26 +61,71 @@ export async function signInWithPasswordAction(
     return { error: "invalid-credentials" };
   }
 
+  if (!getSupabasePublicConfig()) {
+    logPreviewPasswordSignInFailure("missing_public_config");
+    return { error: "unavailable" };
+  }
+
   let supabase: Awaited<ReturnType<typeof createClient>>;
   let nextPath: string;
   try {
     supabase = await createClient();
+  } catch (error) {
+    logPreviewPasswordSignInFailure(
+      "create_client",
+      getSafeSupabaseErrorCode(error),
+    );
+    return { error: "unavailable" };
+  }
+
+  try {
     const { error } = await supabase.auth.signInWithPassword({
       email: emailValue.trim(),
       password: passwordValue,
     });
-    if (error) return { error: "invalid-credentials" };
+    if (error) {
+      logPreviewPasswordSignInFailure(
+        "sign_in_with_password",
+        getSafeSupabaseErrorCode(error),
+      );
+      return { error: "invalid-credentials" };
+    }
+  } catch (error) {
+    logPreviewPasswordSignInFailure(
+      "sign_in_with_password",
+      getSafeSupabaseErrorCode(error),
+    );
+    return { error: "unavailable" };
+  }
 
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-    const outcome = getPasswordSignInOutcome({
-      credentialsAccepted: true,
-      userVerified: !userError && Boolean(user),
-      invitedAt: user?.invited_at,
-    });
+  let verification: Awaited<ReturnType<typeof supabase.auth.getUser>>;
+  try {
+    verification = await supabase.auth.getUser();
+  } catch (error) {
+    logPreviewPasswordSignInFailure(
+      "get_user",
+      getSafeSupabaseErrorCode(error),
+    );
+    return { error: "unavailable" };
+  }
 
+  const {
+    data: { user },
+    error: userError,
+  } = verification;
+  if (userError || !user) {
+    logPreviewPasswordSignInFailure(
+      "get_user",
+      getSafeSupabaseErrorCode(userError),
+    );
+  }
+  const outcome = getPasswordSignInOutcome({
+    credentialsAccepted: true,
+    userVerified: !userError && Boolean(user),
+    invitedAt: user?.invited_at,
+  });
+
+  try {
     if (outcome !== "authenticated") {
       await supabase.auth.signOut();
       return { error: outcome };
