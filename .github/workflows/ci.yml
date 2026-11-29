@@ -27,5 +27,7 @@ jobs:
         run: npm run lint
       - name: Check TypeScript
         run: npm run typecheck
+      - name: Test Auth callback flows
+        run: node --test tests/unit/auth/email-callback-flow.test.mjs tests/unit/auth/fragment-flow.test.mjs tests/unit/auth/google-oauth.test.mjs
       - name: Build production app
         run: npm run build
