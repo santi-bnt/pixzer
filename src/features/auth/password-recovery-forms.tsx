@@ -17,11 +17,14 @@ export function PasswordRecoveryRequestForm() {
     setPending(true);
 
     try {
-      const supabase = createClient();
+      const redirectTo = new URL("/auth/confirm", window.location.origin);
+      redirectTo.searchParams.set("type", "recovery");
+      redirectTo.searchParams.set("next", "/reset-password");
+      const supabase = createClient("password-recovery-request");
       const { error: requestError } = await supabase.auth.resetPasswordForEmail(
         email.trim(),
         {
-          redirectTo: `${window.location.origin}/auth/confirm?next=%2Freset-password`,
+          redirectTo: redirectTo.toString(),
         },
       );
 
