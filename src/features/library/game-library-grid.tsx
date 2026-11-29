@@ -13,13 +13,14 @@ const coverPath: Record<LibraryGame["console"], string> = {
   gba: "/console-hardware/game-boy-advance.webp", nds: "/console-hardware/nintendo-ds.webp",
   n64: "/console-hardware/nintendo-64.webp",
 };
-type IgdbCover = { id: string; title: string; platforms: string[] };
+type IgdbCover = { id: string; title: string; platforms: string[]; releaseRegions?: number[] };
 
 function isIgdbCover(entry: unknown): entry is IgdbCover {
   if (!entry || typeof entry !== "object") return false;
   const candidate = entry as Record<string, unknown>;
   return typeof candidate.id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(candidate.id) &&
-    typeof candidate.title === "string" && Array.isArray(candidate.platforms) && candidate.platforms.every((platform) => typeof platform === "string");
+    typeof candidate.title === "string" && Array.isArray(candidate.platforms) && candidate.platforms.every((platform) => typeof platform === "string") &&
+    (candidate.releaseRegions === undefined || (Array.isArray(candidate.releaseRegions) && candidate.releaseRegions.every(Number.isSafeInteger)));
 }
 
 function NdsIcon({ icon }: { icon: unknown }) {
@@ -50,7 +51,7 @@ function NdsIcon({ icon }: { icon: unknown }) {
     context.putImageData(image, 0, 0);
   }, [icon]);
   if (!icon) return null;
-  return <canvas aria-label="Embedded Nintendo DS game icon" className="size-32 rounded-xl [image-rendering:pixelated]" height={32} ref={canvasRef} width={32} />;
+  return <canvas aria-label="Embedded Nintendo DS game icon" className="size-10 rounded-md [image-rendering:pixelated]" height={32} ref={canvasRef} width={32} />;
 }
 
 function hasNdsIcon(icon: unknown): boolean {
@@ -157,9 +158,9 @@ export function GameLibraryGrid({ games }: { games: LibraryGame[] }) {
     {games.map((game) => {
       const internalIcon = game.console === "nds" ? game.gameMetadata.icon : null;
       return <li className="panel overflow-hidden rounded-2xl" key={game.id}>
-        <div className="relative grid aspect-[16/10] place-items-center overflow-hidden bg-surface-soft p-6">
-          <Image alt="" className={`max-h-full max-w-full object-contain ${game.coverImageId ? "object-cover" : "opacity-75"}`} fill sizes="(max-width: 639px) 100vw, (max-width: 1279px) 50vw, 33vw" src={game.coverImageId ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.coverImageId}.jpg` : coverPath[game.console]} />
-          {!game.coverImageId && hasNdsIcon(internalIcon) && <div className="relative z-10 rounded-2xl border border-token bg-surface p-3 shadow-sm"><NdsIcon icon={internalIcon} /></div>}
+        <div className={`relative mx-auto grid aspect-[2/3] w-full max-w-[250px] place-items-center overflow-hidden bg-surface-soft ${game.coverImageId ? "" : "p-7"}`}>
+          <Image alt={game.coverImageId ? `${game.title} cover` : `${consoleName[game.console]} hardware artwork`} className={game.coverImageId ? "object-contain" : "object-contain opacity-70"} fill sizes="(max-width: 639px) 80vw, (max-width: 1279px) 40vw, 250px" src={game.coverImageId ? `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/${game.coverImageId}.jpg` : coverPath[game.console]} />
+          {!game.coverImageId && game.console === "nds" && hasNdsIcon(internalIcon) && <div className="absolute bottom-3 right-3 rounded-lg border border-token bg-surface p-1.5 shadow-sm"><NdsIcon icon={internalIcon} /></div>}
         </div>
         <div className="space-y-3 p-5">
           <div>

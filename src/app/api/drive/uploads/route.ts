@@ -200,7 +200,13 @@ function isSafeMetadata(value: unknown): value is Record<string, unknown> {
         typeof (entry as Record<string, unknown>).language !== "string" ||
         typeof (entry as Record<string, unknown>).title !== "string" ||
         ((entry as Record<string, unknown>).language as string).length > 24 ||
-        ((entry as Record<string, unknown>).title as string).length > 100)) return false;
+        ((entry as Record<string, unknown>).title as string).length > 100 ||
+        /[\u0000-\u001f\u007f-\u009f]/u.test((entry as Record<string, string>).language) ||
+        /[\u0000-\u001f\u007f-\u009f]/u.test((entry as Record<string, string>).title) ||
+        ((entry as Record<string, unknown>).publisher !== undefined &&
+          (typeof (entry as Record<string, unknown>).publisher !== "string" ||
+            ((entry as Record<string, unknown>).publisher as string).length > 60 ||
+            /[\u0000-\u001f\u007f-\u009f]/u.test((entry as Record<string, string>).publisher ?? ""))))) return false;
   if (record.icon !== null && record.icon !== undefined) {
     const icon = record.icon as Record<string, unknown>;
     if (!icon || typeof icon !== "object" || icon.format !== "nds-4bpp" ||

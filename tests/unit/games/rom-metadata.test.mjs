@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseRomMetadata } from "../../../src/lib/games/rom-metadata.mjs";
+import { matchCommercialGame } from "../../../src/lib/games/match-commercial-game.mjs";
 import { fingerprintBlob } from "../../../src/lib/games/fingerprint.mjs";
 
 test("GB and GBC internal titles are read from the cartridge header", () => {
@@ -42,9 +43,30 @@ test("Nintendo DS title, code and localized banner title are parsed", () => {
   const result = parseRomMetadata(rom, "nds");
   assert.equal(result?.detectedTitle, "INTERNAL DS");
   assert.equal(result?.gameCode, "ABCE");
-  assert.equal(result?.region, "Europe");
+  assert.equal(result?.region, "North America");
   assert.equal(result?.bannerTitles[0]?.title, "Banner title");
   assert.equal(result?.icon?.format, "nds-4bpp");
+});
+
+test("Nintendo DS banner line breaks keep the game title separate from its publisher", () => {
+  const rom = new Uint8Array(0x200 + 0x840);
+  rom.set(new TextEncoder().encode("POKEMON SOUL"), 0);
+  rom.set(new TextEncoder().encode("IPGE"), 0xc);
+  rom[0xf] = "E".charCodeAt(0);
+  new DataView(rom.buffer).setUint32(0x68, 0x200, true);
+  new DataView(rom.buffer).setUint16(0x200, 1, true);
+  const bannerText = Buffer.from("Pokémon SoulSilver\nNintendo", "utf16le");
+  rom.set(bannerText, 0x200 + 0x240);
+  const result = parseRomMetadata(rom, "nds");
+  assert.equal(result?.bannerTitles[0]?.title, "Pokémon SoulSilver");
+  assert.equal(result?.bannerTitles[0]?.publisher, "Nintendo");
+  assert.equal(result?.gameCode, "IPGE");
+  assert.equal(result?.region, "North America");
+  const candidate = { id: "verified-candidate", title: "Pokémon SoulSilver Version", platforms: ["Nintendo DS"], releaseRegions: [2] };
+  assert.equal(matchCommercialGame(result, "nds", [candidate])?.title, "Pokémon SoulSilver Version");
+  assert.equal(matchCommercialGame(result, "nds", [{ ...candidate, releaseRegions: [1] }]), null);
+  assert.equal(matchCommercialGame(result, "gba", [candidate]), null);
+  assert.equal(matchCommercialGame(result, "nds", [candidate, { ...candidate, id: "ambiguous" }]), null);
 });
 
 test("N64 byte-swapped headers retain a readable internal title", () => {

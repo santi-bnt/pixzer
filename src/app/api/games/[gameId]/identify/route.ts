@@ -10,6 +10,7 @@ import { isJsonRequest, isSameOriginMutation } from "@/lib/r2/route-security";
 import { isValidUploadId } from "@/lib/r2/upload-validation.mjs";
 import { identifyStoredRom, preferredStoredRomTitle, shouldReplaceFilenameTitle } from "@/lib/games/identify-stored-rom.mjs";
 import { hasIgdbConfig, searchIgdbCovers } from "@/lib/igdb/server";
+import { matchCommercialGame } from "@/lib/games/match-commercial-game.mjs";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -19,8 +20,6 @@ const reply = (value: Record<string, unknown>, status = 200) => NextResponse.jso
   status,
   headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" },
 });
-
-const normalized = (name: string) => name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
 
 export async function POST(request: Request, context: { params: Promise<{ gameId: string }> }): Promise<Response> {
   if (!isSameOriginMutation(request)) return reply({ error: "request-not-allowed" }, 403);
@@ -94,13 +93,19 @@ export async function POST(request: Request, context: { params: Promise<{ gameId
 
     // An unambiguous exact platform/title match is safe to offer automatically.
     // Otherwise retain the internal DS icon or console fallback; no random cover.
-    if (mayReplaceTitle && suggestedTitle && !game.cover_image_id && hasIgdbConfig()) {
+    if (mayReplaceTitle && suggestedTitle && hasIgdbConfig()) {
       try {
         const covers = await searchIgdbCovers(suggestedTitle, game.console);
-        const exact = covers.filter((cover) => normalized(cover.title) === normalized(suggestedTitle));
-        if (exact.length === 1) {
-          update.cover_provider = "igdb";
-          update.cover_image_id = exact[0].id;
+        const commercialMatch = matchCommercialGame(parsed, game.console, covers);
+        if (commercialMatch) {
+          // Only replace the filename-derived title with an exact platform and
+          // region match. User-edited titles are never changed by Identify.
+          update.title = commercialMatch.title;
+          update.game_metadata = { ...parsed, commercialTitle: commercialMatch.title, metadataProvider: "igdb" };
+          if (!game.cover_image_id) {
+            update.cover_provider = "igdb";
+            update.cover_image_id = commercialMatch.id;
+          }
         }
       } catch { /* Identification is usable even if IGDB cannot be reached. */ }
     }
