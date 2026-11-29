@@ -41,8 +41,12 @@ test("invitation and password update validation still require 12 characters", ()
 
 test("landing navigation keeps sign-in available and identifies invite-only access", async () => {
   const page = await read("../../../src/app/page.tsx");
-  assert.match(page, /href="\/login"[\s\S]*?Sign in/);
-  assert.doesNotMatch(page, /Sign in[\s\S]{0,80}hidden/);
+  const signInLink = page.match(
+    /<Link\s+className="([^"]+)"\s+href="\/login"[\s\S]*?>\s*Sign in/,
+  );
+  assert.ok(signInLink, "landing page includes a sign-in link");
+  assert.match(signInLink[1], /\binline-flex\b/);
+  assert.doesNotMatch(signInLink[1], /\bhidden\b/);
   assert.match(page, /Accept invite/);
   assert.match(page, /Accept an invitation/);
   assert.match(page, /Invitation-only access/);
