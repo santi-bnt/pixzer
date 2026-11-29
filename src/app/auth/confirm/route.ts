@@ -1,7 +1,11 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  getEmailAuthFlow,
+  mapAuthCodeExchangeError,
+} from "@/features/auth/email-callback-flow.mjs";
 import { getSafeAuthNextPath } from "@/features/auth/fragment-flow.mjs";
-import { mapOAuthCodeExchangeError, mapOAuthProviderError } from "@/features/auth/oauth-error-flow.mjs";
+import { mapOAuthProviderError } from "@/features/auth/oauth-error-flow.mjs";
 import { getSupabasePublicConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -29,11 +33,14 @@ export async function GET(request: NextRequest) {
   }
 
   const url = request.nextUrl;
+  const emailFlow = getEmailAuthFlow(url.searchParams);
   if (url.searchParams.has("error") || url.searchParams.has("error_code")) {
-    const error = mapOAuthProviderError(
-      url.searchParams.get("error"),
-      url.searchParams.get("error_code"),
-    );
+    const error = emailFlow
+      ? "invalid-link"
+      : mapOAuthProviderError(
+          url.searchParams.get("error"),
+          url.searchParams.get("error_code"),
+        );
     return redirectTo(request, `/login?error=${error}`);
   }
 
@@ -44,9 +51,9 @@ export async function GET(request: NextRequest) {
 
   if (code) {
     const codeFlowNext =
-      url.searchParams.get("type") === "recovery"
+      emailFlow === "recovery"
         ? "/reset-password"
-        : url.searchParams.get("type") === "invite"
+        : emailFlow === "invite"
           ? "/register"
           : "/library";
     const next = getSafeAuthNextPath(
@@ -58,10 +65,10 @@ export async function GET(request: NextRequest) {
     );
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) {
-      const isOAuthCodeFlow = !url.searchParams.has("type");
-      return redirectTo(request, isOAuthCodeFlow
-        ? `/login?error=${mapOAuthCodeExchangeError(error.code ?? null)}`
-        : "/login?error=invalid-link");
+      return redirectTo(
+        request,
+        `/login?error=${mapAuthCodeExchangeError(emailFlow, error.code ?? null)}`,
+      );
     }
 
     const {
@@ -104,5 +111,10 @@ export async function GET(request: NextRequest) {
   // fragment. Browsers do not send that fragment to this server route; a
   // redirect to the browser bridge preserves it without putting tokens in a
   // query string or server log.
-  return redirectTo(request, "/auth/fragment");
+  const fragmentPath = new URL("/auth/fragment", request.url);
+  if (emailFlow) fragmentPath.searchParams.set("flow", emailFlow);
+  return redirectTo(
+    request,
+    `${fragmentPath.pathname}${fragmentPath.search}`,
+  );
 }

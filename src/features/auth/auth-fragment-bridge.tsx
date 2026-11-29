@@ -6,7 +6,10 @@ import {
   completeAuthFragment,
   hasAuthFragment,
 } from "@/features/auth/fragment-flow.mjs";
-import { mapOAuthFragmentError } from "@/features/auth/oauth-error-flow.mjs";
+import {
+  getEmailAuthFlow,
+  mapAuthFragmentError,
+} from "@/features/auth/email-callback-flow.mjs";
 import { createClient } from "@/lib/supabase/client";
 
 type CallbackStatus = "verifying" | "invalid" | "unauthorized" | "unavailable";
@@ -27,7 +30,12 @@ export function AuthFragmentBridge() {
     if (!isCallbackPage) {
       if (hasAuthFragment(window.location.hash)) {
         // URL fragments stay in the browser; the request to this path has no token.
-        window.location.replace(`${callbackPath}${window.location.hash}`);
+        const flow = getEmailAuthFlow(new URLSearchParams(window.location.search));
+        const callback = new URL(callbackPath, window.location.origin);
+        if (flow) callback.searchParams.set("flow", flow);
+        window.location.replace(
+          `${callback.pathname}${callback.search}${window.location.hash}`,
+        );
       }
       return;
     }
@@ -36,10 +44,13 @@ export function AuthFragmentBridge() {
     handled.current = true;
 
     const fragment = window.location.hash;
+    const emailFlow = getEmailAuthFlow(
+      new URLSearchParams(window.location.search),
+    );
     window.history.replaceState(window.history.state, "", callbackPath);
-    const oauthError = mapOAuthFragmentError(fragment);
-    if (oauthError) {
-      navigateToError(oauthError);
+    const fragmentError = mapAuthFragmentError(fragment, emailFlow);
+    if (fragmentError) {
+      navigateToError(fragmentError);
       return;
     }
 
