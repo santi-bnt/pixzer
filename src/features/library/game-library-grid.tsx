@@ -76,7 +76,8 @@ function EditGameTitle({ game }: { game: LibraryGame }) {
   const [identifyBusy, setIdentifyBusy] = useState(false);
   const [identifyError, setIdentifyError] = useState(false);
   const [identifyNotice, setIdentifyNotice] = useState<string | null>(null);
-  async function identifyExistingGame() {
+  const [identifySuggestion, setIdentifySuggestion] = useState<string | null>(null);
+  async function identifyExistingGame(acceptSuggestedTitle = false) {
     if (identifyBusy) return;
     setIdentifyBusy(true);
     setIdentifyError(false);
@@ -84,15 +85,22 @@ function EditGameTitle({ game }: { game: LibraryGame }) {
     try {
       const response = await fetch(`/api/games/${encodeURIComponent(game.id)}/identify`, {
         method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: { "Content-Type": "application/json" }, body: "{}",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(acceptSuggestedTitle ? { acceptSuggestedTitle: true } : {}) }),
       });
       const value: unknown = await response.json().catch(() => null);
       if (!response.ok || !value || typeof value !== "object" || !("identified" in value) || value.identified !== true) throw new Error("identify-failed");
       const result = value as Record<string, unknown>;
       if (typeof result.title === "string") setTitle(result.title);
-      setIdentifyNotice(result.coverFound === true ? "Game identified with cover." :
-        result.iconAvailable === true ? "Game identified with its Nintendo DS icon." :
-          "Game metadata read. You can choose a cover in Edit information.");
+      if (result.titleNeedsConfirmation === true && typeof result.suggestedTitle === "string") {
+        setIdentifySuggestion(result.suggestedTitle);
+        setIdentifyNotice(null);
+      } else {
+        setIdentifySuggestion(null);
+        setIdentifyNotice(result.titleUpdated === true ? `Title updated to “${result.title}”.` :
+          result.coverFound === true ? "Game identified with cover." :
+            result.iconAvailable === true ? "Game identified with its Nintendo DS icon." :
+              "Game metadata read. You can choose a cover in Edit information.");
+      }
       setOpen(false);
       router.refresh();
     } catch { setIdentifyError(true); }
@@ -136,6 +144,13 @@ function EditGameTitle({ game }: { game: LibraryGame }) {
       <button className="min-h-10 rounded-lg border border-token px-3 text-sm font-medium hover:border-accent" onClick={() => setOpen(true)} type="button">Edit information</button>
       {game.storageProvider === "google_drive" && <button className="min-h-10 rounded-lg border border-token px-3 text-sm font-medium hover:border-accent disabled:opacity-50" disabled={identifyBusy} onClick={() => void identifyExistingGame()} type="button">{identifyBusy ? "Identifying…" : "Identify game"}</button>}
       {identifyNotice && <p className="w-full text-xs text-muted" role="status">{identifyNotice}</p>}
+      {identifySuggestion && <div className="w-full rounded-xl border border-token bg-surface-soft p-3" role="status">
+        <p className="text-sm">The previous DS parser may have joined the publisher to this title. The ROM metadata suggests <strong>{identifySuggestion}</strong>. Use this title?</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button className="min-h-9 rounded-lg bg-accent px-3 text-xs font-semibold text-[var(--accent-contrast)] disabled:opacity-50" disabled={identifyBusy} onClick={() => void identifyExistingGame(true)} type="button">Use suggested title</button>
+          <button className="min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => setIdentifySuggestion(null)} type="button">Keep current title</button>
+        </div>
+      </div>}
       {identifyError && <p className="w-full text-xs text-accent" role="alert">Could not identify this file in Drive. Its current title and contents were preserved.</p>}
     </div> :
       <div className="flex flex-wrap items-center gap-2">
