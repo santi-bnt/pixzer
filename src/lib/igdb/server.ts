@@ -1,7 +1,7 @@
 import "server-only";
 
 type Token = { value: string; expiresAt: number };
-type CoverResult = { id: string; title: string; platforms: string[] };
+type CoverResult = { id: string; title: string; platforms: string[]; releaseRegions: number[] };
 let tokenCache: Token | null = null;
 
 const platformIds: Record<string, number> = { n64: 4, nds: 20, gbc: 22, gba: 24, gb: 33 };
@@ -37,7 +37,7 @@ export async function searchIgdbCovers(title: string, consoleType: keyof typeof 
   const response = await fetch("https://api.igdb.com/v4/games", {
     method: "POST", cache: "no-store", signal: AbortSignal.timeout(8_000),
     headers: { "Client-ID": clientId, Authorization: `Bearer ${token}`, "Content-Type": "text/plain" },
-    body: `search "${escaped}"; fields name,cover.image_id,platforms.id,platforms.name; where platforms = (${platformIds[consoleType]}) & cover.image_id != null; limit 10;`,
+    body: `search "${escaped}"; fields name,cover.image_id,platforms.id,platforms.name,release_dates.region; where platforms = (${platformIds[consoleType]}) & cover.image_id != null; limit 10;`,
   });
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok || !Array.isArray(value)) return [];
@@ -46,10 +46,15 @@ export async function searchIgdbCovers(title: string, consoleType: keyof typeof 
     const game = entry as Record<string, unknown>;
     const cover = game.cover;
     const platforms = game.platforms;
+    const releaseDates = game.release_dates;
     if (typeof game.name !== "string" || !cover || typeof cover !== "object" ||
         typeof (cover as Record<string, unknown>).image_id !== "string" || !Array.isArray(platforms)) return [];
     const platformNames = platforms.flatMap((platform) => platform && typeof platform === "object" && typeof (platform as Record<string, unknown>).name === "string"
       ? [(platform as Record<string, unknown>).name as string] : []);
-    return [{ id: (cover as Record<string, unknown>).image_id as string, title: game.name.slice(0, 160), platforms: platformNames }];
+    const releaseRegions = Array.isArray(releaseDates)
+      ? releaseDates.flatMap((date) => date && typeof date === "object" && Number.isSafeInteger((date as Record<string, unknown>).region)
+        ? [(date as Record<string, number>).region] : [])
+      : [];
+    return [{ id: (cover as Record<string, unknown>).image_id as string, title: game.name.slice(0, 160), platforms: platformNames, releaseRegions }];
   });
 }
