@@ -4,15 +4,29 @@ import { parseSafeDriveMediaRedirect } from "./contracts.mjs";
 const DRIVE_API_ORIGIN = "https://www.googleapis.com";
 const MAX_MEDIA_REDIRECTS = 3;
 
-/** Fetch Drive bytes without forwarding the OAuth bearer token off the Drive API origin. */
-export async function fetchDriveMedia(fetcher, accessToken, fileId) {
+/** Fetch Drive bytes without forwarding the OAuth bearer token off the Drive API origin.
+ * A small optional byte range is for server-side game metadata identification only.
+ */
+export async function fetchDriveMedia(fetcher, accessToken, fileId, byteRange = undefined) {
   if (typeof accessToken !== "string" || !accessToken || typeof fileId !== "string" ||
       !/^[A-Za-z0-9_-]{1,256}$/.test(fileId)) throw new Error("drive-download-request-invalid");
+  if (byteRange !== undefined) {
+    const match = typeof byteRange === "string" && /^bytes=(0|[1-9]\d*)-(0|[1-9]\d*)$/.exec(byteRange);
+    const start = match ? Number(match[1]) : NaN;
+    const end = match ? Number(match[2]) : NaN;
+    if (!match || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start > end || end - start >= 4096) throw new Error("drive-download-range-invalid");
+  }
 
   let url = new URL(`/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, DRIVE_API_ORIGIN);
   for (let redirects = 0; ; redirects += 1) {
+    const headers = {
+      ...(redirects === 0 ? { Authorization: `Bearer ${accessToken}` } : {}),
+      "Accept-Encoding": "identity",
+      ...(byteRange !== undefined ? { Range: byteRange } : {}),
+    };
     const response = await fetcher(url, {
-      headers: redirects === 0 ? { Authorization: `Bearer ${accessToken}`, "Accept-Encoding": "identity" } : { "Accept-Encoding": "identity" },
+      headers,
       cache: "no-store",
       redirect: "manual",
     });
