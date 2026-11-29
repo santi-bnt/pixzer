@@ -30,8 +30,14 @@ export async function POST(request: Request): Promise<Response> {
   if (!body || typeof body !== "object" || Array.isArray(body)) return privateJson({ error: "invalid-request" }, 400);
   const record = body as Record<string, unknown>;
   const validated = validateDriveGameUpload(record);
+  const md5Checksum = record.md5Checksum;
+  const sha256 = record.sha256;
+  const gameMetadata = record.gameMetadata;
   const idempotencyKey = record.idempotencyKey;
   if (!validated || typeof idempotencyKey !== "string" ||
+      typeof md5Checksum !== "string" || !/^[a-f0-9]{32}$/.test(md5Checksum) ||
+      typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256) ||
+      !isSafeMetadata(gameMetadata) ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
     return privateJson({ error: "invalid-upload-request" }, 400);
   }
@@ -41,15 +47,36 @@ export async function POST(request: Request): Promise<Response> {
   if (rateLimitFailure) return rateLimitFailure;
 
   try {
-    const { data: reservedData, error: reserveError } = await supabase.rpc("reserve_drive_game_upload", {
+    const useFingerprintReservations = process.env.PIXZER_GAME_DEDUP_ENABLED === "true";
+    const reservation = useFingerprintReservations
+      ? await supabase.rpc("reserve_drive_game_upload_with_hash", {
       p_user_id: user.id,
       p_idempotency_key: idempotencyKey.toLowerCase(),
       p_file_name: validated.fileName,
       p_title: validated.title,
       p_console: validated.console,
       p_expected_size_bytes: validated.sizeBytes,
-    });
+      p_md5_checksum: md5Checksum,
+      p_sha256: sha256,
+      p_game_metadata: gameMetadata,
+      })
+      : await (async () => {
+        const { data: existingGame, error: duplicateError } = await supabase.from("games")
+          .select("id").eq("user_id", user.id).or(`provider_checksum.eq.${md5Checksum},sha256.eq.${sha256}`).limit(1).maybeSingle();
+        if (duplicateError) return { data: null, error: duplicateError };
+        if (existingGame) return { data: null, error: { code: "23505", message: "duplicate" } };
+        return supabase.rpc("reserve_drive_game_upload", {
+          p_user_id: user.id,
+          p_idempotency_key: idempotencyKey.toLowerCase(),
+          p_file_name: validated.fileName,
+          p_title: validated.title,
+          p_console: validated.console,
+          p_expected_size_bytes: validated.sizeBytes,
+        });
+      })();
+    const { data: reservedData, error: reserveError } = reservation;
     if (reserveError) {
+      if (reserveError.code === "23505") return privateJson({ error: "game-already-in-library" }, 409);
       if (reserveError.code === "23514") return privateJson({ error: "drive-quota-exceeded" }, 409);
       if (reserveError.code === "42501") return privateJson({ error: "invited-account-required" }, 401);
       if (reserveError.code === "55000") return privateJson({ error: "drive-not-connected" }, 409);
@@ -158,4 +185,27 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return privateJson({ error: "drive-upload-unavailable" }, 503);
   }
+}
+
+function isSafeMetadata(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  const textFields = ["detectedTitle", "gameCode", "region", "version"];
+  for (const key of textFields) {
+    const field = record[key];
+    if (field !== null && field !== undefined && (typeof field !== "string" || field.length > 100 || /[\u0000-\u001f\u007f]/.test(field))) return false;
+  }
+  if (!Array.isArray(record.bannerTitles) || record.bannerTitles.length > 8 ||
+      record.bannerTitles.some((entry) => !entry || typeof entry !== "object" ||
+        typeof (entry as Record<string, unknown>).language !== "string" ||
+        typeof (entry as Record<string, unknown>).title !== "string" ||
+        ((entry as Record<string, unknown>).language as string).length > 24 ||
+        ((entry as Record<string, unknown>).title as string).length > 100)) return false;
+  if (record.icon !== null && record.icon !== undefined) {
+    const icon = record.icon as Record<string, unknown>;
+    if (!icon || typeof icon !== "object" || icon.format !== "nds-4bpp" ||
+        typeof icon.tiles !== "string" || !/^[a-f0-9]{1024}$/.test(icon.tiles) ||
+        typeof icon.palette !== "string" || !/^[a-f0-9]{64}$/.test(icon.palette)) return false;
+  }
+  return true;
 }

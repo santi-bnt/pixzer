@@ -67,8 +67,8 @@ jobs:
               exit 1
             fi
           done
-          if ! grep -E 'Files=[[:space:]]*6,[[:space:]]*Tests=218' "$log" >/dev/null || ! grep -F 'Result: PASS' "$log" >/dev/null; then
-            echo "Expected six suites and 218 executed assertions; summary was absent or different." >&2
+          if ! grep -E 'Files=[[:space:]]*6,[[:space:]]*Tests=227' "$log" >/dev/null || ! grep -F 'Result: PASS' "$log" >/dev/null; then
+            echo "Expected six suites and 227 executed assertions; summary was absent or different." >&2
             exit 1
           fi
 

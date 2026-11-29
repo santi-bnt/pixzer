@@ -12,6 +12,9 @@ export type LibraryGame = {
   isFavorite: boolean;
   createdAt: string;
   storageProvider: "r2" | "google_drive";
+  gameMetadata: Record<string, unknown>;
+  coverProvider: "nds-rom-icon" | "igdb" | "console-default" | null;
+  coverImageId: string | null;
 };
 
 export type UserLibrary = {
@@ -62,6 +65,9 @@ function parseGame(value: unknown, userId: string): LibraryGame | null {
     isFavorite: value.is_favorite,
     createdAt: value.created_at,
     storageProvider,
+    gameMetadata: isRecord(value.game_metadata) ? value.game_metadata : {},
+    coverProvider: value.cover_provider === "nds-rom-icon" || value.cover_provider === "igdb" || value.cover_provider === "console-default" ? value.cover_provider : null,
+    coverImageId: typeof value.cover_image_id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value.cover_image_id) ? value.cover_image_id : null,
   };
 }
 
@@ -80,13 +86,22 @@ export async function getUserLibrary(userId: string): Promise<UserLibrary> {
     const supabase = await createClient();
     const gameResult = await supabase
       .from("games")
-      .select("id, user_id, title, console, file_name, size_bytes, is_favorite, created_at, storage_provider")
+      .select("id, user_id, title, console, file_name, size_bytes, is_favorite, created_at, storage_provider, game_metadata, cover_provider, cover_image_id")
       .eq("user_id", userId)
       .order("created_at", { ascending: false });
     // Keep the deployed app compatible while the provider migration remains unapplied.
     let gameRows: unknown = gameResult.data;
     let gameError: unknown = gameResult.error;
     if (gameResult.error) {
+      const baseResult = await supabase
+        .from("games")
+        .select("id, user_id, title, console, file_name, size_bytes, is_favorite, created_at, storage_provider")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false });
+      gameRows = baseResult.data;
+      gameError = baseResult.error;
+    }
+    if (gameError) {
       const fallback = await supabase
         .from("games")
         .select("id, user_id, title, console, file_name, size_bytes, is_favorite, created_at")

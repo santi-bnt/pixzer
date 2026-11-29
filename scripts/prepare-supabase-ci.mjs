@@ -26,6 +26,7 @@ const migrationMap = [
   ["0004_google_drive_storage.sql", "20261125000002_google_drive_storage.sql"],
   ["0005_google_drive_upload_leases.sql", "20261125000003_google_drive_upload_leases.sql"],
   ["0006_drive_user_rate_limits.sql", "20261125000004_drive_user_rate_limits.sql"],
+  ["20261129023110_smart_game_library_metadata_and_content_dedup.sql", "20261125000005_smart_game_library_metadata_and_content_dedup.sql"],
 ];
 
 const existing = (await readdir(path.join(source, "migrations"))).sort();
