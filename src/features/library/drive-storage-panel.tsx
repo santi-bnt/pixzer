@@ -32,11 +32,13 @@ export function DriveStoragePanel({
   oauthResult,
   showUpload = false,
   uploadsEnabled = false,
+  userId,
 }: {
   enabled: boolean;
   oauthResult?: "connected" | "failed" | "consent-required";
   showUpload?: boolean;
   uploadsEnabled?: boolean;
+  userId?: string;
 }) {
   const [status, setStatus] = useState<DriveStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -117,7 +119,8 @@ export function DriveStoragePanel({
         </div>
       )}
       {showUpload && !uploadsEnabled && <p className="text-sm text-muted">Game uploads are currently disabled.</p>}
-      {showUpload && uploadsEnabled && status?.connected && <DriveUploadForm onUploaded={refresh} />}
+      {showUpload && uploadsEnabled && status?.connected && userId && <DriveUploadForm onUploaded={refresh} userId={userId} />}
+      {showUpload && uploadsEnabled && status?.connected && !userId && <p className="text-sm text-muted">A verified invited session is required before adding games.</p>}
       {enabled && status === null && <p className="text-sm text-muted" aria-live="polite">Checking Drive connection…</p>}
     </section>
   );

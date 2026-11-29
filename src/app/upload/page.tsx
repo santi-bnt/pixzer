@@ -5,10 +5,12 @@ import { DriveStoragePanel } from "@/features/library/drive-storage-panel";
 import { areDriveUploadsEnabled, getGoogleDriveConfig, isGoogleDriveSelectedAndEnabled } from "@/lib/google-drive/server";
 import { getR2ServerConfig } from "@/lib/r2/server";
 import { hasPrivilegedSupabaseConfig } from "@/lib/supabase/admin";
+import { getAuthorizedUser } from "@/lib/supabase/user";
 
 export const dynamic = "force-dynamic";
 
-export default function UploadPage() {
+export default async function UploadPage() {
+  const user = await getAuthorizedUser();
   const storageProvider = process.env.PIXZER_GAME_STORAGE_PROVIDER ?? "google_drive";
   const driveEnabled = isGoogleDriveSelectedAndEnabled() &&
     Boolean(getGoogleDriveConfig()) && hasPrivilegedSupabaseConfig();
@@ -23,7 +25,7 @@ export default function UploadPage() {
         the stored file before adding it to your private library.
       </SectionTitle>
       {storageProvider === "google_drive" ? (
-        <DriveStoragePanel enabled={driveEnabled} showUpload uploadsEnabled={driveEnabled && areDriveUploadsEnabled()} />
+        <DriveStoragePanel enabled={driveEnabled} showUpload uploadsEnabled={driveEnabled && areDriveUploadsEnabled() && user !== null} userId={user?.id} />
       ) : (
         <>
           <GameUploadForm storageEnabled={r2Enabled} />

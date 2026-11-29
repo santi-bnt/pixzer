@@ -1,0 +1,25 @@
+export type DriveUploadStatus = "pending" | "uploading" | "completed" | "error" | "cancelled";
+export type DriveQueueItem = {
+  id: string;
+  identity: string;
+  fileName: string;
+  sizeBytes: number;
+  lastModified: number;
+  relativePath: string;
+  title: string;
+  console: string | null;
+  status: DriveUploadStatus;
+  progress: number;
+  error: string | null;
+  idempotencyKey: string;
+  uploadId: string | null;
+  gameId: string | null;
+  intentStarted: boolean;
+  file: File | null;
+};
+export function driveFileIdentity(file: Pick<File, "name" | "size" | "lastModified"> & { webkitRelativePath?: string }): string;
+export function inspectDriveQueueFile(file: Pick<File, "name" | "size">): { console: string | null; title: string; error: string | null };
+export function serializeDriveUploadQueue(items: DriveQueueItem[]): Omit<DriveQueueItem, "file">[];
+export function restoreDriveUploadQueue(value: unknown): DriveQueueItem[];
+export function driveUploadQueueSummary(items: DriveQueueItem[]): { completed: number; failed: number; cancelled: number; total: number; progress: number };
+export function runDriveQueueSequentially(items: DriveQueueItem[], upload: (item: DriveQueueItem) => Promise<DriveUploadStatus | void>, update: (id: string, status: DriveUploadStatus) => void, shouldRun?: (item: DriveQueueItem) => boolean): Promise<void>;
