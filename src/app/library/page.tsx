@@ -3,18 +3,10 @@ import { ConsolePlatformShowcase } from "@/components/console-platform-showcase"
 import { Button, Notice } from "@/components/ui";
 import { getUserLibrary } from "@/lib/db/library";
 import { getAuthorizedUser } from "@/lib/supabase/user";
-import { DeleteDriveGameButton } from "@/features/library/delete-drive-game-button";
+import { GameLibraryGrid } from "@/features/library/game-library-grid";
 import { DriveStoragePanel } from "@/features/library/drive-storage-panel";
 import { getGoogleDriveConfig, isGoogleDriveSelectedAndEnabled } from "@/lib/google-drive/server";
 import { hasPrivilegedSupabaseConfig } from "@/lib/supabase/admin";
-
-const consoleNames: Record<string, string> = {
-  gb: "Game Boy",
-  gbc: "Game Boy Color",
-  gba: "Game Boy Advance",
-  nds: "Nintendo DS",
-  n64: "Nintendo 64",
-};
 
 function formatSize(bytes: number): string {
   if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(0)} kB`;
@@ -106,34 +98,10 @@ export default async function LibraryPage({ searchParams }: {
             </div>
             <span className="text-xs text-subtle">Player integration pending</span>
           </div>
-          <ul className="space-y-3">
-            {library.games.map((game) => (
-              <li className="panel flex flex-col gap-4 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5" key={game.id}>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="break-words text-base font-semibold">{game.title}</h3>
-                    {game.isFavorite && <span className="text-xs text-accent">Favorite</span>}
-                  </div>
-                  <p className="mt-1 break-all text-xs text-muted">{game.fileName}</p>
-                  <p className="mt-2 text-xs text-subtle">
-                    {consoleNames[game.console]} · {formatSize(game.sizeBytes)} · {game.storageProvider === "google_drive" ? "Google Drive" : "Cloudflare R2"} · Stored {new Date(game.createdAt).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" })}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 sm:shrink-0">
-                  <span className="rounded-full border border-token px-3 py-1.5 text-xs text-muted">Stored · not playable yet</span>
-                  <a
-                    className="inline-flex min-h-11 items-center justify-center rounded-xl border border-token bg-surface-soft px-4 text-sm font-semibold hover:bg-surface-raised"
-                    href={`/api/games/${encodeURIComponent(game.id)}/download`}
-                  >
-                    Download original
-                  </a>
-                  {game.storageProvider === "google_drive" && (
-                    <DeleteDriveGameButton gameId={game.id} title={game.title} />
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <GameLibraryGrid games={library.games} />
+          {library.games.some((game) => game.coverProvider === "igdb" && game.coverImageId) && (
+            <p className="mt-4 text-xs text-subtle">Game data and cover art provided by <a className="underline" href="https://www.igdb.com" rel="noreferrer" target="_blank">IGDB</a>.</p>
+          )}
         </section>
       )}
       <div className="mt-8 -mx-5 sm:-mx-6">

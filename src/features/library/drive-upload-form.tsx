@@ -14,8 +14,11 @@ import {
   serializeDriveUploadQueue,
   type DriveQueueItem,
 } from "@/lib/google-drive/upload-queue.mjs";
+import { analyzeRomFile, type AnalyzedRomFile } from "@/lib/games/analyze-rom-file";
 
 type Capability = { uploadId: string; gameId: string; expectedSizeBytes: number; chunkSizeBytes: number };
+type SupportedConsole = "gb" | "gbc" | "gba" | "nds" | "n64";
+const duplicateMessage = "Este juego ya está en tu biblioteca.";
 const accept = ".gb,.gbc,.gba,.nds,.n64,.z64,.v64";
 
 async function readJson(response: Response): Promise<Record<string, unknown> | null> {
@@ -45,6 +48,7 @@ function errorText(code: unknown): string {
     case "drive-upload-interrupted": return "The connection interrupted the upload. Retry to resume from Google Drive's confirmed position.";
     case "drive-upload-status-unavailable": return "pixzer could not confirm the upload position. Your game was not marked as available.";
     case "drive-upload-cancelled": return "Upload cancelled. Any server reservation remains protected and may count toward quota until safe reconciliation.";
+    case "game-already-in-library": return duplicateMessage;
     default: return "The upload could not be confirmed. Your file was not marked as available.";
   }
 }
@@ -163,6 +167,7 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const queueRef = useRef<DriveQueueItem[]>([]);
+  const analysisRef = useRef(new Map<string, AnalyzedRomFile>());
   const controllerRef = useRef<{ id: string; controller: AbortController } | null>(null);
   const runningRef = useRef(false);
   const [items, setItems] = useState<DriveQueueItem[]>([]);
@@ -170,6 +175,9 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
   const [queueRunning, setQueueRunning] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [analyses, setAnalyses] = useState<Record<string, AnalyzedRomFile>>({});
+  const [analysisProgress, setAnalysisProgress] = useState<Record<string, number>>({});
+  const [analyzingFiles, setAnalyzingFiles] = useState(0);
 
   const replaceItems = useCallback((next: DriveQueueItem[] | ((current: DriveQueueItem[]) => DriveQueueItem[])) => {
     const value = typeof next === "function" ? next(queueRef.current) : next;
@@ -231,6 +239,7 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
     setNotice(null);
     const existing = new Set(queueRef.current.map((item) => item.identity));
     const additions: DriveQueueItem[] = [];
+    const toAnalyze: Array<{ id: string; file: File }> = [];
     let duplicates = 0;
     for (const file of selected) {
       const identity = driveFileIdentity(file);
@@ -241,20 +250,24 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
           existingMatch.file = file;
           if (existingMatch.status === "error" || existingMatch.status === "cancelled") existingMatch.status = "pending";
           existingMatch.error = null;
+          toAnalyze.push({ id: existingMatch.id, file });
         }
         continue;
       }
       existing.add(identity);
       const inspected = inspectDriveQueueFile(file);
+      const id = crypto.randomUUID();
       additions.push({
-        id: crypto.randomUUID(), identity, fileName: file.name, sizeBytes: file.size,
+        id, identity, fileName: file.name, sizeBytes: file.size,
         lastModified: file.lastModified, relativePath: file.webkitRelativePath ?? "",
         title: inspected.title, console: inspected.console, status: inspected.error ? "error" : "pending",
         progress: 0, error: inspected.error, idempotencyKey: crypto.randomUUID(),
         uploadId: null, gameId: null, intentStarted: false, file,
       });
+      if (!inspected.error) toAnalyze.push({ id, file });
     }
     replaceItems((current) => [...current, ...additions]);
+    void analyzeQueueFiles(toAnalyze);
     if (duplicates) setNotice(`${duplicates} duplicate ${duplicates === 1 ? "file was" : "files were"} already in this queue. Re-selected files were attached to their saved upload details.`);
     if (inputRef.current) inputRef.current.value = "";
   }
@@ -264,6 +277,36 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
   }
 
   function updateTitle(id: string, title: string) { updateItem(id, { title }); }
+
+  async function analyzeQueueFiles(files: Array<{ id: string; file: File }>) {
+    if (!files.length) return;
+    setAnalyzingFiles((count) => count + files.length);
+    for (const entry of files) {
+      const inspected = inspectDriveQueueFile(entry.file);
+      if (!inspected.console) { setAnalyzingFiles((count) => Math.max(0, count - 1)); continue; }
+      try {
+        const result = await analyzeRomFile(entry.file, inspected.console as SupportedConsole,
+          (percent) => setAnalysisProgress((current) => ({ ...current, [entry.id]: percent })));
+        if (!queueRef.current.some((item) => item.id === entry.id)) continue;
+        analysisRef.current.set(entry.id, result);
+        setAnalyses((current) => ({ ...current, [entry.id]: result }));
+        const isContentDuplicate = [...analysisRef.current.entries()].some(([otherId, other]) => otherId !== entry.id && other.sha256 === result.sha256);
+        if (isContentDuplicate) {
+          updateItem(entry.id, { status: "error", error: duplicateMessage });
+        } else {
+          const suggested = result.metadata.detectedTitle || result.metadata.bannerTitles.find((title) => title.language === "English")?.title || result.metadata.bannerTitles[0]?.title;
+          const defaultTitle = entry.file.name.replace(/\.[^.]+$/, "");
+          const latest = queueRef.current.find((item) => item.id === entry.id);
+          if (suggested && latest?.title === defaultTitle) updateTitle(entry.id, suggested);
+        }
+      } catch {
+        updateItem(entry.id, { status: "error", error: "Could not analyze this file locally. Reselect it and try again." });
+      } finally {
+        setAnalysisProgress((current) => { const next = { ...current }; delete next[entry.id]; return next; });
+        setAnalyzingFiles((count) => Math.max(0, count - 1));
+      }
+    }
+  }
 
   function persistQueueNow() {
     try {
@@ -275,6 +318,11 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
     const current = queueRef.current.find((candidate) => candidate.id === item.id);
     if (!current?.file) return "error";
     const file = current.file;
+    const analysis = analysisRef.current.get(current.id);
+    if (!analysis) {
+      updateItem(current.id, { status: "error", error: "Analyze this file before uploading. Use Retry to analyze it again." });
+      return "error";
+    }
     const validated = validateDriveGameUpload({ fileName: current.fileName, title: current.title, sizeBytes: current.sizeBytes });
     if (!validated) {
       updateItem(current.id, { status: "error", error: "Choose a valid supported file and title before uploading." });
@@ -308,7 +356,7 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
         const intentResponse = await fetch("/api/drive/uploads", {
           method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...validated, idempotencyKey: current.idempotencyKey }),
+          body: JSON.stringify({ ...validated, idempotencyKey: current.idempotencyKey, md5Checksum: analysis.md5, sha256: analysis.sha256, gameMetadata: analysis.metadata }),
         });
         const intent = await readJson(intentResponse);
         if (!intentResponse.ok || !intent) throw new Error(String(intent?.error ?? "drive-upload-intent-failed"));
@@ -353,7 +401,7 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
     runningRef.current = true;
     setQueueRunning(true);
     const selected = queueRef.current.filter((item) => (!ids || ids.includes(item.id)) &&
-      (item.status === "pending" || item.status === "error") && item.file !== null);
+      (item.status === "pending" || item.status === "error") && item.error !== duplicateMessage && item.file !== null && analysisRef.current.has(item.id));
     try {
       await runDriveQueueSequentially(selected, uploadOne, (id, status) => updateItem(id, { status }), (item) => {
         const latest = queueRef.current.find((candidate) => candidate.id === item.id);
@@ -371,16 +419,24 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
   function removeItem(id: string) {
     const item = queueRef.current.find((candidate) => candidate.id === id);
     if (!item || item.status === "uploading" || (item.intentStarted && item.status !== "completed")) return;
+    analysisRef.current.delete(id);
+    setAnalyses((current) => { const next = { ...current }; delete next[id]; return next; });
     replaceItems((current) => current.filter((candidate) => candidate.id !== id));
   }
 
   function retryItem(id: string) {
+    const item = queueRef.current.find((candidate) => candidate.id === id);
+    if (!item || item.error === duplicateMessage) return;
+    if (!analysisRef.current.has(id) && item.file) {
+      void analyzeQueueFiles([{ id, file: item.file }]);
+      return;
+    }
     updateItem(id, { status: "pending", error: null });
     void startQueue([id]);
   }
 
   const summary = driveUploadQueueSummary(items);
-  const pending = items.some((item) => item.status === "pending" && item.file);
+  const pending = items.some((item) => (item.status === "pending" || item.status === "error") && item.error !== duplicateMessage && item.file && analyses[item.id]);
   const hasErrors = summary.failed > 0 || summary.cancelled > 0;
 
   return (
@@ -407,7 +463,7 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
         <section aria-labelledby="drive-upload-queue-heading" className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div><h4 className="font-semibold" id="drive-upload-queue-heading">Upload queue</h4><p className="mt-1 text-xs text-muted">{summary.completed} completed · {summary.failed} failed · {summary.cancelled} cancelled · {summary.total} total</p></div>
-            <button className="min-h-11 w-full rounded-xl bg-accent px-4 text-sm font-semibold text-[var(--accent-contrast)] disabled:opacity-50 sm:w-auto" disabled={!pending || queueRunning} onClick={() => void startQueue()} type="button">{queueRunning ? "Uploading queue…" : "Upload all"}</button>
+            <button className="min-h-11 w-full rounded-xl bg-accent px-4 text-sm font-semibold text-[var(--accent-contrast)] disabled:opacity-50 sm:w-auto" disabled={!pending || queueRunning || analyzingFiles > 0} onClick={() => void startQueue()} type="button">{analyzingFiles > 0 ? `Analyzing ${analyzingFiles} file(s)...` : queueRunning ? "Uploading queue..." : "Upload all"}</button>
           </div>
           <div aria-label="Overall upload progress" aria-valuemax={100} aria-valuemin={0} aria-valuenow={summary.progress} className="h-2 overflow-hidden rounded-full bg-surface-raised" role="progressbar"><div className="h-full bg-accent transition-[width]" style={{ width: `${summary.progress}%` }} /></div>
           <ul className="space-y-3">
@@ -420,12 +476,16 @@ export function DriveUploadForm({ onUploaded, userId }: { onUploaded: () => void
                     <div className="min-w-0 flex-1">
                       <p className="break-all text-sm font-semibold">{item.fileName}</p>
                       <p className="mt-1 text-xs text-muted">{item.console?.toUpperCase() ?? "Unsupported format"} · {formatSize(item.sizeBytes)}</p>
+                      {analysisProgress[item.id] !== undefined && <p aria-live="polite" className="mt-1 text-xs text-muted">Analyzing locally {analysisProgress[item.id]}%</p>}
+                      {analyses[item.id]?.metadata.detectedTitle && <p className="mt-1 text-xs text-muted">Detectamos: <strong className="text-text">{analyses[item.id]!.metadata.detectedTitle}</strong>. ¿Quieres utilizar este nombre?</p>}
+                      {analyses[item.id]?.metadata.bannerTitles.length ? <label className="mt-2 block text-xs text-muted">Nintendo DS banner title<select className="mt-1 min-h-10 w-full rounded-lg border border-token bg-surface px-3 text-sm text-text" onChange={(event) => { const selected = analyses[item.id]?.metadata.bannerTitles[Number(event.currentTarget.value)]; if (selected) updateTitle(item.id, selected.title); }}><option value="">Select a language title</option>{analyses[item.id]?.metadata.bannerTitles.map((entry, index) => <option key={`${entry.language}-${index}`} value={index}>{entry.language}: {entry.title}</option>)}</select></label> : null}
+                      {analyses[item.id]?.metadata.gameCode && <p className="mt-1 text-xs text-subtle">Code {analyses[item.id]!.metadata.gameCode}{analyses[item.id]!.metadata.region ? ` · ${analyses[item.id]!.metadata.region}` : ""}{analyses[item.id]!.metadata.version ? ` · v${analyses[item.id]!.metadata.version}` : ""}</p>}
                       {item.status !== "completed" && <label className="mt-3 block text-xs text-muted">Library title<input className="mt-1 min-h-10 w-full rounded-lg border border-token bg-surface px-3 text-sm text-foreground" disabled={active || item.intentStarted} maxLength={160} onChange={(event) => updateTitle(item.id, event.currentTarget.value)} value={item.title} /></label>}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                       <span className="rounded-full border border-token px-2.5 py-1 text-xs capitalize text-muted">{item.status}</span>
                       {(active || item.status === "pending") && <button className="min-h-10 rounded-lg border border-token px-3 text-xs font-semibold" onClick={() => cancelItem(item.id)} type="button">Cancel</button>}
-                      {(item.status === "error" || item.status === "cancelled") && <button className="min-h-10 rounded-lg border border-token px-3 text-xs font-semibold disabled:opacity-50" disabled={!item.file} onClick={() => retryItem(item.id)} type="button">Retry</button>}
+                      {(item.status === "error" || item.status === "cancelled") && item.error !== duplicateMessage && <button className="min-h-10 rounded-lg border border-token px-3 text-xs font-semibold disabled:opacity-50" disabled={!item.file || analyzingFiles > 0} onClick={() => retryItem(item.id)} type="button">Retry</button>}
                       {canRemove && <button aria-label={`Remove ${item.fileName} from queue`} className="min-h-10 rounded-lg border border-token px-3 text-xs font-semibold" onClick={() => removeItem(item.id)} type="button">Remove</button>}
                     </div>
                   </div>

@@ -1,7 +1,7 @@
 -- Proposal-only integration assertions. Run after migration 0004 in a dedicated
 -- development database. All synthetic rows are rolled back at the end.
 begin;
-select plan(71);
+select plan(80);
 
 select has_table('public', 'drive_connections', 'Drive connection table exists');
 select has_table('public', 'drive_upload_sessions', 'Drive upload reservations exist');
@@ -266,6 +266,32 @@ reset role;
 delete from public.games where id = (select reserved_game_id from drive_test_upload_a);
 select throws_ok($$select * from public.complete_drive_game_upload('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', (select reserved_upload_id from drive_test_upload_a), 'drive-file-a', 600000000, '0123456789abcdef0123456789abcdef')$$,
   'P0002', 'Completed Drive upload has no associated game record', 'completed Drive retry fails explicitly when its game row is missing');
+
+select ok(exists (select 1 from information_schema.columns where table_schema='public' and table_name='games' and column_name='game_metadata'), 'library stores bounded internal game metadata');
+select ok(exists (select 1 from information_schema.columns where table_schema='public' and table_name='drive_upload_sessions' and column_name='expected_md5_checksum'), 'Drive upload reservations persist the analyzed content checksum');
+select ok((select prosecdef and proconfig @> array['search_path=""'] and pg_catalog.pg_get_userbyid(proowner)='postgres'
+  from pg_catalog.pg_proc where oid='public.reserve_drive_game_upload_with_hash(uuid,uuid,text,text,text,bigint,text,text,jsonb)'::regprocedure), 'hash reservation RPC is postgres-owned SECURITY DEFINER with empty search_path');
+select ok(has_function_privilege('service_role','public.reserve_drive_game_upload_with_hash(uuid,uuid,text,text,text,bigint,text,text,jsonb)','EXECUTE')
+  and not has_function_privilege('authenticated','public.reserve_drive_game_upload_with_hash(uuid,uuid,text,text,text,bigint,text,text,jsonb)','EXECUTE')
+  and not has_function_privilege('anon','public.reserve_drive_game_upload_with_hash(uuid,uuid,text,text,text,bigint,text,text,jsonb)','EXECUTE'), 'only service_role can reserve a content-fingerprinted upload');
+select ok(to_regclass('public.drive_upload_active_md5_reservation_idx') is not null, 'a unique index serializes active per-user reservations for identical content');
+select throws_ok($$select * from public.reserve_drive_game_upload_with_hash(
+  '16161616-1616-4161-8161-161616161616','19191919-1919-4191-8191-191919191919','copy.gb','Copy','gb',1,
+  '0123456789abcdef0123456789abcdef','0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef','{}'::jsonb)$$,
+  '23505','Game content already exists in this library','an existing verified Drive checksum blocks a duplicate reservation');
+create temporary table smart_hash_upload on commit drop as select * from public.reserve_drive_game_upload_with_hash(
+  'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','20202020-2020-4202-8202-202020202020','smart.nds','Smart','nds',100,
+  'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+  '{"detectedTitle":"Internal title"}'::jsonb);
+select ok((select expected_md5_checksum='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' and expected_sha256='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+  and game_metadata->>'detectedTitle'='Internal title' from public.drive_upload_sessions where id=(select reserved_upload_id from smart_hash_upload)), 'reservation stores the fingerprint and bounded display metadata');
+select throws_ok($$select * from public.reserve_drive_game_upload_with_hash(
+  'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','21212121-2121-4212-8212-212121212121','smart-copy.nds','Smart copy','nds',100,
+  'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc','{}'::jsonb)$$,
+  '23505','Game content already has an active upload','simultaneous distinct intents for the same content are rejected atomically');
+select throws_ok($$select * from public.complete_drive_game_upload('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+  (select reserved_upload_id from smart_hash_upload),'synthetic-file',100,'cccccccccccccccccccccccccccccccc')$$,
+  '22023','Verified provider checksum differs from the analyzed file','provider-verified MD5 must match the analyzed bytes before library insertion');
 
 select * from finish();
 rollback;
