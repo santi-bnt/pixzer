@@ -72,6 +72,31 @@ function EditGameTitle({ game }: { game: LibraryGame }) {
   const [coverUnavailable, setCoverUnavailable] = useState(false);
   const [renameError, setRenameError] = useState(false);
   const [renameBusy, setRenameBusy] = useState(false);
+  const [identifyBusy, setIdentifyBusy] = useState(false);
+  const [identifyError, setIdentifyError] = useState(false);
+  const [identifyNotice, setIdentifyNotice] = useState<string | null>(null);
+  async function identifyExistingGame() {
+    if (identifyBusy) return;
+    setIdentifyBusy(true);
+    setIdentifyError(false);
+    setIdentifyNotice(null);
+    try {
+      const response = await fetch(`/api/games/${encodeURIComponent(game.id)}/identify`, {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      const value: unknown = await response.json().catch(() => null);
+      if (!response.ok || !value || typeof value !== "object" || !("identified" in value) || value.identified !== true) throw new Error("identify-failed");
+      const result = value as Record<string, unknown>;
+      if (typeof result.title === "string") setTitle(result.title);
+      setIdentifyNotice(result.coverFound === true ? "Game identified with cover." :
+        result.iconAvailable === true ? "Game identified with its Nintendo DS icon." :
+          "Game metadata read. You can choose a cover in Edit information.");
+      setOpen(false);
+      router.refresh();
+    } catch { setIdentifyError(true); }
+    finally { setIdentifyBusy(false); }
+  }
   async function findCovers() {
     setCoverBusy(true); setCoverUnavailable(false); setCovers([]);
     try {
@@ -106,7 +131,12 @@ function EditGameTitle({ game }: { game: LibraryGame }) {
     } catch { setRenameError(true); } finally { setRenameBusy(false); }
   }
   return <div className="min-w-0">
-    {!open ? <button className="min-h-10 rounded-lg border border-token px-3 text-sm font-medium hover:border-accent" onClick={() => setOpen(true)} type="button">Edit information</button> :
+    {!open ? <div className="flex flex-wrap gap-2">
+      <button className="min-h-10 rounded-lg border border-token px-3 text-sm font-medium hover:border-accent" onClick={() => setOpen(true)} type="button">Edit information</button>
+      {game.storageProvider === "google_drive" && <button className="min-h-10 rounded-lg border border-token px-3 text-sm font-medium hover:border-accent disabled:opacity-50" disabled={identifyBusy} onClick={() => void identifyExistingGame()} type="button">{identifyBusy ? "Identifying…" : "Identify game"}</button>}
+      {identifyNotice && <p className="w-full text-xs text-muted" role="status">{identifyNotice}</p>}
+      {identifyError && <p className="w-full text-xs text-accent" role="alert">Could not identify this file in Drive. Its current title and contents were preserved.</p>}
+    </div> :
       <div className="flex flex-wrap items-center gap-2">
         <label className="sr-only" htmlFor={`game-title-${game.id}`}>Visible game title</label>
         <input className="min-h-10 min-w-0 flex-1 rounded-lg border border-token bg-surface-soft px-3 text-sm" id={`game-title-${game.id}`} maxLength={160} onChange={(event) => setTitle(event.currentTarget.value)} value={title} />
@@ -141,7 +171,7 @@ export function GameLibraryGrid({ games }: { games: LibraryGame[] }) {
             <span>{game.storageProvider === "google_drive" ? "Stored in Google Drive" : "Stored in private storage"}</span><span aria-hidden="true">·</span>
             <span>Not playable yet</span>
           </div>
-          <EditGameTitle game={game} />
+          <EditGameTitle game={game} key={`${game.id}:${game.title}`} />
           <details className="text-xs text-subtle"><summary className="min-h-9 cursor-pointer py-2">File details</summary><p className="break-all">{game.fileName}</p></details>
           <div className="flex flex-wrap gap-2">
             <a className="inline-flex min-h-10 items-center rounded-lg border border-token px-3 text-sm font-medium hover:border-accent" href={`/api/games/${encodeURIComponent(game.id)}/download`}>Download original</a>
