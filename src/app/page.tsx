@@ -7,28 +7,42 @@ import Link from "next/link";
 export default function HomePage() {
   return (
     <main className="hero-glow min-h-screen overflow-hidden">
-      <header className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-4 sm:gap-3 sm:px-6 sm:py-5">
+      <header className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 px-3 py-4 sm:flex sm:items-center sm:justify-between sm:gap-3 sm:px-6 sm:py-5">
         <Link href="/" aria-label="pixzer home">
           <Brand />
         </Link>
-        <nav className="flex items-center gap-1 sm:gap-5">
+        <div className="justify-self-end sm:order-3">
           <AppearanceSelect compact />
-          <a className="quiet-link hidden text-sm sm:inline" href="#how-it-works">
+        </div>
+        <nav className="col-span-2 grid grid-cols-2 gap-2 sm:order-2 sm:ml-auto sm:flex sm:items-center sm:gap-5">
+          <a
+            className="quiet-link hidden text-sm sm:inline"
+            href="#how-it-works"
+          >
             How it works
           </a>
-          <a className="quiet-link hidden text-sm sm:inline" href="/login">
+          <Link
+            className="quiet-link inline-flex min-h-11 items-center justify-center rounded-xl px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-0"
+            href="/login"
+          >
             Sign in
-          </a>
-          <Button href="/register">
-            Get started <span aria-hidden="true">↗</span>
-          </Button>
+          </Link>
+          <Link
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-accent px-3 text-center text-sm font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-4"
+            href="/register"
+          >
+            Accept invite <span aria-hidden="true">↗</span>
+          </Link>
         </nav>
       </header>
 
       <section className="mx-auto flex min-h-[62vh] max-w-7xl items-center justify-center px-6 pb-14 pt-10 text-center sm:pb-20">
         <div className="max-w-4xl">
           <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-accent/20 bg-accent/5 px-3 py-2 text-xs text-accent">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
+            <span
+              aria-hidden="true"
+              className="size-1.5 rounded-full bg-accent"
+            />
             A personal library for your games
           </div>
           <h1 className="mx-auto max-w-3xl text-5xl font-semibold leading-[1.06] tracking-[-.055em] sm:text-7xl">
@@ -43,13 +57,13 @@ export default function HomePage() {
             play in your desktop browser. pixzer is in early development.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <Button href="/register">Create your account</Button>
+            <Button href="/register">Accept an invitation</Button>
             <Button href="#how-it-works" variant="secondary">
               See what is planned
             </Button>
           </div>
           <p className="mt-5 text-xs text-subtle">
-            Invited community · Your files stay yours
+            Invitation-only access · Your files stay yours
           </p>
         </div>
       </section>

@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { PasswordInput } from "@/components/password-input";
 import { createClient } from "@/lib/supabase/client";
 
 export function InvitePasswordForm({ email }: { email: string | null }) {
@@ -54,40 +55,42 @@ export function InvitePasswordForm({ email }: { email: string | null }) {
           Invitation for <span className="font-medium text-text">{email}</span>
         </p>
       )}
-      <label className="block text-sm text-text" htmlFor="invite-password">
-        Choose a password
-        <input
+      <div>
+        <label className="block text-sm text-text" htmlFor="invite-password">
+          Choose a password
+        </label>
+        <PasswordInput
           autoComplete="new-password"
-          className="mt-2 h-12 w-full rounded-xl border border-token bg-surface-soft px-4 text-sm placeholder:text-subtle disabled:opacity-60"
+          className="h-12 w-full rounded-xl border border-token bg-surface-soft px-4 text-sm placeholder:text-subtle disabled:opacity-60"
           id="invite-password"
           minLength={12}
           name="password"
           onChange={(event) => setPassword(event.target.value)}
           placeholder="At least 12 characters"
           required
-          type="password"
           value={password}
           disabled={pending}
         />
-      </label>
-      <label
-        className="block text-sm text-text"
-        htmlFor="invite-password-confirm"
-      >
-        Confirm password
-        <input
+      </div>
+      <div>
+        <label
+          className="block text-sm text-text"
+          htmlFor="invite-password-confirm"
+        >
+          Confirm password
+        </label>
+        <PasswordInput
           autoComplete="new-password"
-          className="mt-2 h-12 w-full rounded-xl border border-token bg-surface-soft px-4 text-sm placeholder:text-subtle disabled:opacity-60"
+          className="h-12 w-full rounded-xl border border-token bg-surface-soft px-4 text-sm placeholder:text-subtle disabled:opacity-60"
           id="invite-password-confirm"
           name="confirmPassword"
           onChange={(event) => setConfirmPassword(event.target.value)}
           placeholder="Enter it again"
           required
-          type="password"
           value={confirmPassword}
           disabled={pending}
         />
-      </label>
+      </div>
       {error && (
         <p aria-live="polite" className="notice-error text-sm" role="alert">
           {error}

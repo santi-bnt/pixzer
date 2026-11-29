@@ -21,6 +21,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Test Auth UI contracts
+        run: npm run test:auth
       - name: Lint
         run: npm run lint
       - name: Check TypeScript

@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
+import { PasswordInput } from "@/components/password-input";
 import {
   signInWithPasswordAction,
   startGoogleOAuthAction,
@@ -114,19 +115,20 @@ export function LoginForm({
             disabled={pending}
           />
         </label>
-        <label className="block text-sm text-text" htmlFor="login-password">
-          Password
-          <input
+        <div>
+          <label className="block text-sm text-text" htmlFor="login-password">
+            Password
+          </label>
+          <PasswordInput
             autoComplete="current-password"
-            className="mt-2 h-12 w-full rounded-xl border border-token bg-surface-soft px-4 text-sm placeholder:text-subtle disabled:opacity-60"
+            className="h-12 w-full rounded-xl border border-token bg-surface-soft px-4 text-sm placeholder:text-subtle disabled:opacity-60"
             id="login-password"
             name="password"
             placeholder="Your password"
             required
-            type="password"
             disabled={pending}
           />
-        </label>
+        </div>
         <div className="text-right text-sm">
           <Link
             className="text-accent hover:text-[var(--accent-hover)]"
