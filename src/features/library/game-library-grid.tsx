@@ -169,11 +169,12 @@ export function GameLibraryGrid({ games }: { games: LibraryGame[] }) {
           <div className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-subtle">
             <span>{(game.sizeBytes / 1_000_000).toFixed(1)} MB</span><span aria-hidden="true">·</span>
             <span>{game.storageProvider === "google_drive" ? "Stored in Google Drive" : "Stored in private storage"}</span><span aria-hidden="true">·</span>
-            <span>Not playable yet</span>
+            <span>{game.console === "nds" && game.storageProvider === "google_drive" ? "Nintendo DS player preview" : "Not playable yet"}</span>
           </div>
           <EditGameTitle game={game} key={`${game.id}:${game.title}`} />
           <details className="text-xs text-subtle"><summary className="min-h-9 cursor-pointer py-2">File details</summary><p className="break-all">{game.fileName}</p></details>
           <div className="flex flex-wrap gap-2">
+            {game.console === "nds" && game.storageProvider === "google_drive" && <a className="inline-flex min-h-10 items-center rounded-lg bg-accent px-3 text-sm font-semibold text-[var(--accent-contrast)] hover:opacity-90" href={`/play/${encodeURIComponent(game.id)}`}>Play</a>}
             <a className="inline-flex min-h-10 items-center rounded-lg border border-token px-3 text-sm font-medium hover:border-accent" href={`/api/games/${encodeURIComponent(game.id)}/download`}>Download original</a>
             {game.storageProvider === "google_drive" && <DriveDelete game={game} />}
           </div>

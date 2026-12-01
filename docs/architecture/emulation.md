@@ -1,8 +1,8 @@
-# Emulator architecture (Phase 1 proposal)
+# Emulator architecture and compatibility status
 
 ## Status
 
-EmulatorJS is a plausible candidate, not an integrated feature. pixzer does not yet load the library, run a ROM, or provide BIOS files. No console is accepted as compatible until a redistributable homebrew ROM is executed through the complete production-like flow on supported browsers and results are recorded.
+The Nintendo DS browser player is an **experimental preview**, not a supported console feature. A real browser run loaded the GPLv3 Pong DS fixture with EmulatorJS 4.2.3 / DeSmuME 2015 and displayed both DS screens. Authenticated pixzer download, gameplay/input, audio, saves, browser/device compatibility, and production deployment are not yet validated. See [`nds-player-preview.md`](./nds-player-preview.md) for the evidence and limits. No console is accepted as generally compatible until the full acceptance matrix below passes.
 
 ## Current feasibility findings
 
@@ -12,7 +12,7 @@ The official EmulatorJS system pages list these cores:
 | ------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Game Boy / Game Boy Color | `gb` defaults to Gambatte; mGBA also listed                  | Docs list optional GB/GBC BIOS. Verify both `.gb` and `.gbc` homebrew independently.                                                                                                 |
 | Game Boy Advance          | `gba` defaults to mGBA                                       | Docs list optional GBA BIOS. Test `.gba` with a redistributable homebrew ROM.                                                                                                        |
-| Nintendo DS               | `nds` defaults to melonDS; DeSmuME and DeSmuME 2015 listed   | The melonDS docs list required ARM7/ARM9 BIOS and firmware. Do not bundle proprietary firmware; Phase 2+ must decide whether user-supplied firmware is supported and safely handled. |
+| Nintendo DS               | `nds`: melonDS, DeSmuME, DeSmuME 2015                       | Preview tested the DeSmuME 2015 core without supplied BIOS. melonDS path accepts user-provided BIOS/firmware but has not been validated; never bundle proprietary files. |
 | Nintendo 64               | `n64` defaults to Mupen64Plus Next; Parallel-N64 also listed | EmulatorJS documents Parallel-N64 fallback on iOS. WebGL/GPU and core variance require a separate compatibility matrix.                                                              |
 
 These are core availability statements from EmulatorJS documentation, not pixzer compatibility results. The project describes itself as WebAssembly-based and says modern browsers are supported, but our product should use a tested support matrix rather than adopting that broad claim. Core and browser performance varies by device.

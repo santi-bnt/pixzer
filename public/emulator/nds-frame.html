@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="same-origin" />
+    <title>pixzer Nintendo DS player</title>
+    <style>
+      :root { color-scheme: dark; background: #050505; color: #fff; font: 14px system-ui, sans-serif; }
+      * { box-sizing: border-box; }
+      html, body, #game { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #050505; }
+      #status { position: fixed; z-index: 10; inset: 0; display: grid; place-items: center; padding: 1rem; text-align: center; color: #ddd; pointer-events: none; }
+      #game { position: relative; }
+    </style>
+  </head>
+  <body>
+    <div id="status" role="status">Waiting for pixzer…</div>
+    <div id="game"></div>
+    <script>
+      (() => {
+        const statusNode = document.getElementById("status");
+        const expectedParentOrigin = document.referrer ? new URL(document.referrer).origin : "";
+        const MAX_ROM_BYTES = 256 * 1024 * 1024;
+        let activeNonce = "";
+        let gameStarted = false;
+        let romUrl = "";
+        const firmwareUrls = [];
+
+        function send(type, detail = {}) {
+          if (!activeNonce || !expectedParentOrigin) return;
+          window.parent.postMessage({ type, nonce: activeNonce, ...detail }, expectedParentOrigin);
+        }
+
+        function safeName(value) {
+          return typeof value === "string" ? value.normalize("NFC").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120) : "Nintendo DS game";
+        }
+
+        function handleSave(event, type) {
+          const bytes = type === "save-state" ? event?.state : event?.save;
+          if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > 16 * 1024 * 1024) return;
+          send(type, { payload: bytes.slice() });
+        }
+
+        function loadBattery(payload) {
+          const manager = window.EJS_emulator?.gameManager;
+          if (!manager || !(payload instanceof Uint8Array)) return false;
+          const path = manager.getSaveFilePath();
+          const parts = path.split("/").filter(Boolean);
+          let folder = "";
+          for (const part of parts.slice(0, -1)) {
+            folder += `/${part}`;
+            if (!manager.FS.analyzePath(folder).exists) manager.FS.mkdir(folder);
+          }
+          if (manager.FS.analyzePath(path).exists) manager.FS.unlink(path);
+          manager.FS.writeFile(path, payload);
+          manager.loadSaveFiles();
+          return true;
+        }
+
+        function begin(message) {
+          if (!expectedParentOrigin || message.sourceOrigin !== expectedParentOrigin) throw new Error("emulator-failed");
+          if (message.core !== "desmume2015" && message.core !== "melonds") throw new Error("core-load-failed");
+          if (!(message.rom instanceof Blob) || message.rom.size <= 0 || message.rom.size > MAX_ROM_BYTES) throw new Error("rom-load-failed");
+          const title = safeName(message.title);
+          romUrl = URL.createObjectURL(message.rom);
+
+          const EJS = window;
+          EJS.EJS_player = "#game";
+          EJS.EJS_core = message.core;
+          EJS.EJS_pathtodata = "https://cdn.emulatorjs.org/4.2.3/data/";
+          EJS.EJS_gameUrl = romUrl;
+          EJS.EJS_gameName = title;
+          EJS.EJS_controlScheme = "nds";
+          EJS.EJS_disableLocalStorage = true;
+          EJS.EJS_disableDatabases = true;
+          EJS.EJS_AdUrl = "";
+          EJS.EJS_startOnLoaded = true;
+          EJS.EJS_noAutoFocus = true;
+          EJS.EJS_fixedSaveInterval = 15000;
+          EJS.EJS_Buttons = { cacheManager: false, cheat: false, netplay: false, screenRecord: false };
+
+          if (message.core === "melonds") {
+            const firmware = message.firmware;
+            if (!firmware || !(firmware.bios7 instanceof Blob) || !(firmware.bios9 instanceof Blob) || !(firmware.firmware instanceof Blob)) {
+              throw new Error("firmware-required");
+            }
+            const namedFiles = [
+              ["/bios7.bin", firmware.bios7],
+              ["/bios9.bin", firmware.bios9],
+              ["/firmware.bin", firmware.firmware],
+            ];
+            EJS.EJS_externalFiles = {};
+            for (const [path, file] of namedFiles) {
+              if (file.size <= 0 || file.size > 1024 * 1024) throw new Error("firmware-invalid");
+              const url = URL.createObjectURL(file);
+              firmwareUrls.push(url);
+              EJS.EJS_externalFiles[path] = url;
+            }
+          }
+
+          if (message.initialState instanceof Blob && message.initialState.size > 0) {
+            const stateUrl = URL.createObjectURL(message.initialState);
+            firmwareUrls.push(stateUrl);
+            EJS.EJS_loadStateURL = stateUrl;
+          }
+
+          EJS.EJS_ready = () => {
+            if (gameStarted) return;
+            statusNode.textContent = `Starting ${title}…`;
+            send("status", { status: "loading" });
+            if (message.initialBattery instanceof Blob && message.initialBattery.size > 0) {
+              message.initialBattery.arrayBuffer().then((buffer) => loadBattery(new Uint8Array(buffer))).catch(() => send("status", { status: "error", errorCode: "emulator-failed" }));
+            }
+          };
+          EJS.EJS_onSaveState = (event) => handleSave(event, "save-state");
+          EJS.EJS_onSaveSave = (event) => handleSave(event, "save-battery");
+          EJS.EJS_onSaveUpdate = (event) => handleSave(event, "save-battery");
+          EJS.EJS_onLoadState = () => send("request-load-state");
+          EJS.EJS_onLoadSave = () => send("request-load-battery");
+          EJS.EJS_onGameStart = () => {
+            gameStarted = true;
+            statusNode.remove();
+            send("status", { status: "ready" });
+          };
+          EJS.EJS_onExit = () => send("frame-exit");
+
+          statusNode.textContent = `Loading ${title}…`;
+          send("status", { status: "loading" });
+          const script = document.createElement("script");
+          script.src = `${EJS.EJS_pathtodata}loader.js`;
+          script.async = true;
+          script.onerror = () => send("status", { status: "error", errorCode: "core-load-failed" });
+          document.head.append(script);
+        }
+
+        window.addEventListener("message", (event) => {
+          if (event.source !== window.parent || event.origin !== expectedParentOrigin || !event.data || typeof event.data !== "object") return;
+          if (event.data.type === "pixzer-launch" && typeof event.data.nonce === "string" && /^[a-f0-9-]{36}$/i.test(event.data.nonce)) {
+            if (activeNonce) return;
+            activeNonce = event.data.nonce;
+            try {
+              begin({ ...event.data, sourceOrigin: event.origin });
+            } catch (error) {
+              const code = error instanceof Error && ["firmware-required", "firmware-invalid", "rom-load-failed", "core-load-failed"].includes(error.message)
+                ? error.message
+                : "emulator-failed";
+              send("status", { status: "error", errorCode: code });
+            }
+            return;
+          }
+          if (event.data.nonce !== activeNonce) return;
+          if (event.data.type === "pixzer-load-state" && window.EJS_emulator?.gameManager && event.data.payload instanceof Uint8Array) {
+            window.EJS_emulator.gameManager.loadState(event.data.payload);
+          }
+          if (event.data.type === "pixzer-load-battery" && event.data.payload instanceof Uint8Array) loadBattery(event.data.payload);
+        });
+
+        window.addEventListener("pagehide", () => {
+          if (romUrl) URL.revokeObjectURL(romUrl);
+          for (const url of firmwareUrls) URL.revokeObjectURL(url);
+        });
+        if (expectedParentOrigin) window.parent.postMessage({ type: "frame-ready" }, expectedParentOrigin);
+      })();
+    </script>
+  </body>
+</html>
