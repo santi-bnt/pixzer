@@ -23,6 +23,16 @@ jobs:
         run: npm ci
       - name: Test Auth UI contracts
         run: npm run test:auth
+      - name: Test emulator contracts
+        run: npm run test:emulator
+      - name: Test Drive contracts
+        run: npm run test:drive
+      - name: Test Offline First contracts
+        run: npm run test:offline
+      - name: Test game metadata contracts
+        run: npm run test:games
+      - name: Test upload contracts
+        run: npm run test:uploads
       - name: Lint
         run: npm run lint
       - name: Check TypeScript

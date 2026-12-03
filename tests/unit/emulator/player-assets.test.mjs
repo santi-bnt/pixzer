@@ -34,6 +34,7 @@ test("player assets load only from the dedicated local origin", async () => {
   assert.doesNotMatch(frame, /cdn\.emulatorjs\.org|EJS\.EJS_core = "melonds"/i);
   assert.match(frame, /core-registry\.json/);
   assert.match(frame, /expectedCore\.core !== message\.core/);
+  assert.match(frame, /EJS\.EJS_noAutoFocus = false/);
   assert.doesNotMatch(loader, /cdn\.emulatorjs\.org/);
   assert.doesNotMatch(runtime, /fetch\(["']https:\/\/cdn\.emulatorjs\.org/);
   assert.doesNotMatch(runtime, /downloadFile\(`https:\/\/cdn\.emulatorjs\.org/);

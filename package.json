@@ -12,6 +12,7 @@
     "test:drive": "node --test tests/unit/google-drive/drive-contracts.test.mjs tests/unit/google-drive/upload-queue.test.mjs tests/unit/google-drive/partial-download.test.mjs",
     "test:games": "node --test tests/unit/games/rom-metadata.test.mjs tests/unit/games/identify-stored-rom.test.mjs",
     "test:emulator": "node --test tests/unit/emulator/console-player-protocol.test.mjs tests/unit/emulator/rom-stream.test.mjs tests/unit/emulator/player-assets.test.mjs tests/unit/emulator/save-identity.test.mjs",
+    "test:e2e:emulator": "playwright test --config=playwright.emulator.config.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
@@ -28,6 +29,7 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@tailwindcss/postcss": "^4.3.0",
     "@types/node": "^22.15.0",
     "@types/react": "^19.0.0",

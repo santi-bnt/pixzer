@@ -153,7 +153,9 @@
           EJS.EJS_language = "en-US";
           EJS.EJS_disableAutoLang = false;
           EJS.EJS_startOnLoaded = true;
-          EJS.EJS_noAutoFocus = true;
+          // The runtime binds keyboard events to its game container. Let a real
+          // pointer/touch gesture focus that container before key input.
+          EJS.EJS_noAutoFocus = false;
           EJS.EJS_fixedSaveInterval = 15000;
           EJS.EJS_Buttons = {
             cacheManager: false,
