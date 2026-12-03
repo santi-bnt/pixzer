@@ -1,6 +1,6 @@
-# pixzer isolated Nintendo DS player origin
+﻿# pixzer isolated browser player origin
 
-This folder is the root of a separate, static Vercel project. It contains only public emulator assets and a sandboxed frame; it must not contain ROMs, BIOS, firmware, saves, user tokens, or Supabase credentials.
+This folder is the root of a separate, static Vercel project. It contains only public emulator assets and a sandboxed frame; it must not contain ROMs, BIOS, firmware, saves, user tokens, or Supabase credentials. The core registry maps GB/GBC to Gambatte, GBA to mGBA, NDS to DeSmuME 2015, and N64 to Mupen64Plus-Next. These five routes are experimental until each system passes the recorded real-browser test matrix.
 
 ## Local development
 
@@ -18,8 +18,8 @@ The static origin executes only local scripts, uses a restrictive CSP, and has n
 
 ## Asset provenance and license review
 
-The browser runtime is EmulatorJS 4.2.3 (`@emulatorjs/emulatorjs` npm package) with the DeSmuME 2015 core package at the same version. `public/data/src` is the readable upstream runtime source; the runtime's update check and external core fallback have been removed. Core archives and report are local. Exact downloaded archive SHA-256 values and source references are in `ASSET-PROVENANCE.md`.
+The browser runtime is EmulatorJS 4.2.3 (`@emulatorjs/emulatorjs` npm package) with self-hosted cores at the same version. `public/data/src` is the readable upstream runtime source; the runtime's update check and external core fallback have been removed. Core archives and reports are local. Exact package integrity, extracted-file SHA-256 values and source references are in `ASSET-PROVENANCE.md`.
 
-The EmulatorJS package is GPL-3.0. The DeSmuME 2015 core is GPL-2.0 according to Libretro's documentation. The DeSmuME source snapshot is included in `third_party/desmume2015/`. The source tree and core artifact are pinned, but the upstream package does not publish a reproducible binary build manifest tying the `.data` artifact to a commit. In addition, the GPLv3/GPLv2 distribution relationship requires legal review before public production release. This branch is not a production-ready emulator distribution.
+The EmulatorJS package is GPL-3.0. Core license texts and upstream sources are documented in `public/licenses/` and `ASSET-PROVENANCE.md`. Upstream source/build provenance is not exact for the additional core archives, and GPL/MPL compatibility questions remain. Obtain legal review and corresponding-source/build provenance before public distribution. This branch is not a production-ready emulator distribution.
 
-No copyrighted ROM, BIOS dump, firmware dump, user save, or proprietary image is included. melonDS is not bundled in this isolated preview; only DeSmuME 2015 is exposed in the UI.
+No copyrighted ROM, BIOS dump, firmware dump, user save, or proprietary image is included. No BIOS/firmware is needed or bundled by pixzer. For DS, the registered DeSmuME 2015 core remains the tested-startup choice; other cores are not exposed.

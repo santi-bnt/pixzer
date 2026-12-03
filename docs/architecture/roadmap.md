@@ -24,14 +24,13 @@ The phases are ordered by dependency. Do not start a phase's dependent implement
 
 ## Phase 4 — GB/GBC/GBA PC emulation and desktop input
 
-- Integrate a pinned, license-reviewed emulator/core build. Add keyboard input/remapping, Gamepad API detection and hot-plug, Xbox/PlayStation/compatible USB or Bluetooth controller profiles, fullscreen with capability fallback, and per-console mappings.
-- Acceptance: each of GB, GBC, and GBA independently runs a redistributable homebrew test image in supported desktop Chromium, Firefox, and Safari versions. Record controller, remapping, audio, save, lifecycle, and low-spec performance results per core/browser/device.
+- **Player wiring prepared:** the isolated EmulatorJS player now registers self-hosted Gambatte for GB/GBC and mGBA for GBA, with per-console virtual-control schemes. See [the compatibility matrix](player-compatibility-matrix.md). This does not pass the phase.
+- **Acceptance pending:** each of GB, GBC, and GBA must independently run a redistributable homebrew test image in supported desktop Chromium, Firefox, and Safari versions. Record controller, remapping, audio, save, lifecycle, and low-spec performance results per core/browser/device. License/source provenance also needs completion.
 
 ## Phase 5 — Nintendo DS and Nintendo 64 PC emulation
 
-- Add DS dual-screen responsive layouts and lower-screen pointer input. Add N64 analog stick axes/dead zones, C buttons, Z, triggers, Start, keyboard fallback, and physical controller mappings.
-- Decide and document BIOS/firmware behavior without bundling proprietary files.
-- Acceptance: separate licensed homebrew test evidence for DS and N64, browser/device matrix, DS two-screen/touch result, N64 analog calibration result, audio/performance results, and teardown/save checks. EmulatorJS's listed cores alone do not pass acceptance.
+- **Player wiring prepared:** the isolated player keeps DeSmuME 2015 for NDS and adds Mupen64Plus-Next for N64; EmulatorJS is configured for the DS and N64 control schemes. No new playability claim is made.
+- **Acceptance pending:** separate licensed homebrew test evidence for DS and N64, browser/device matrix, DS two-screen/touch result, N64 analog calibration result, audio/performance results, and teardown/save checks. EmulatorJS's listed cores alone do not pass acceptance. No proprietary BIOS or firmware may be bundled.
 
 ## Phase 6 — Offline local foundation
 

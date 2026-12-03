@@ -11,7 +11,7 @@
     "test:uploads": "node --test tests/unit/uploads/upload-validation.test.mjs tests/unit/uploads/storage-signing.test.mjs",
     "test:drive": "node --test tests/unit/google-drive/drive-contracts.test.mjs tests/unit/google-drive/upload-queue.test.mjs tests/unit/google-drive/partial-download.test.mjs",
     "test:games": "node --test tests/unit/games/rom-metadata.test.mjs tests/unit/games/identify-stored-rom.test.mjs",
-    "test:emulator": "node --test tests/unit/emulator/nds-player-protocol.test.mjs tests/unit/emulator/rom-stream.test.mjs tests/unit/emulator/player-assets.test.mjs",
+    "test:emulator": "node --test tests/unit/emulator/console-player-protocol.test.mjs tests/unit/emulator/rom-stream.test.mjs tests/unit/emulator/player-assets.test.mjs tests/unit/emulator/save-identity.test.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
