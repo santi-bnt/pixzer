@@ -5,11 +5,11 @@ import { createIndexedDbOfflineRepository } from "@/features/offline/storage/ind
 import { sha256Blob, verifyBlobSha256 } from "@/features/offline/checksum";
 import type { SaveArtifactKind, SaveVersionRecord } from "@/features/offline/contracts";
 import { NDS_PLAYER_MAX_ROM_BYTES, NDS_PLAYER_MAX_SAVE_BYTES, parseNdsFrameMessage, resolveNdsPlayerOrigin } from "@/features/emulator/nds-player-protocol.mjs";
+import { readExactRomBlob } from "@/features/emulator/rom-stream.mjs";
 
 const PLAYER_CORE_VERSION = "4.2.3";
 const PLAYER_CORE = "desmume2015";
-const MAX_DS_FIRMWARE_BYTES = 1024 * 1024;
-type PlayerCore = typeof PLAYER_CORE | "melonds";
+type PlayerCore = typeof PLAYER_CORE;
 
 type Props = {
   playerOrigin: string;
@@ -20,7 +20,6 @@ type Props = {
   sizeBytes: number;
 };
 
-type FirmwareFiles = { bios7: File | null; bios9: File | null; firmware: File | null };
 type LaunchMessage = {
   type: "pixzer-launch";
   nonce: string;
@@ -30,7 +29,6 @@ type LaunchMessage = {
   rom: Blob;
   initialState?: Blob;
   initialBattery?: Blob;
-  firmware?: { bios7: File; bios9: File; firmware: File };
 };
 
 function bytesForMessage(value: Uint8Array | ArrayBuffer): Uint8Array {
@@ -49,8 +47,6 @@ function id(): string {
 }
 
 function safeError(message: unknown): string {
-  if (message === "firmware-required") return "melonDS needs your own legally obtained bios7.bin, bios9.bin and firmware.bin files. They stay in this browser session and are not uploaded to pixzer.";
-  if (message === "firmware-invalid") return "One of the supplied firmware files is empty or larger than 1 MiB.";
   if (message === "rom-load-failed") return "The stored game could not be loaded or its size did not match the library record.";
   if (message === "core-load-failed") return "The pinned emulator assets could not be loaded. Check your connection and retry.";
   if (message === "unsupported-browser") return "This browser does not provide the APIs needed to play Nintendo DS games.";
@@ -70,9 +66,9 @@ export function NdsPlayer({ playerOrigin: configuredPlayerOrigin, gameId, userId
   const romShaRef = useRef<string | null>(null);
   const nonceRef = useRef("");
   const launchRef = useRef<LaunchMessage | null>(null);
-  const [core, setCore] = useState<PlayerCore>(PLAYER_CORE);
-  const [firmware, setFirmware] = useState<FirmwareFiles>({ bios7: null, bios9: null, firmware: null });
+  const core: PlayerCore = PLAYER_CORE;
   const [phase, setPhase] = useState<"idle" | "downloading" | "launching" | "loading" | "ready" | "error">("idle");
+  const [frameNonce, setFrameNonce] = useState("");
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -191,13 +187,6 @@ export function NdsPlayer({ playerOrigin: configuredPlayerOrigin, gameId, userId
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > NDS_PLAYER_MAX_ROM_BYTES) {
       setPhase("error"); setError("This game is larger than the browser player limit of 256 MiB."); return;
     }
-    if (core === "melonds" && (!firmware.bios7 || !firmware.bios9 || !firmware.firmware)) {
-      setPhase("error"); setError(safeError("firmware-required")); return;
-    }
-    if (core === "melonds" && [firmware.bios7, firmware.bios9, firmware.firmware].some((file) => !file || file.size <= 0 || file.size > MAX_DS_FIRMWARE_BYTES)) {
-      setPhase("error"); setError(safeError("firmware-invalid")); return;
-    }
-
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -207,27 +196,7 @@ export function NdsPlayer({ playerOrigin: configuredPlayerOrigin, gameId, userId
         credentials: "same-origin", cache: "no-store", signal: controller.signal,
       });
       if (!response.ok || !response.body) throw new Error("rom-load-failed");
-      const declared = response.headers.get("content-length");
-      if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) !== sizeBytes)) throw new Error("rom-load-failed");
-      const reader = response.body.getReader();
-      const chunks: ArrayBuffer[] = [];
-      let received = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        received += value.byteLength;
-        if (received > sizeBytes || received > NDS_PLAYER_MAX_ROM_BYTES) {
-          await reader.cancel().catch(() => undefined);
-          throw new Error("rom-load-failed");
-        }
-        const copy = new ArrayBuffer(value.byteLength);
-        new Uint8Array(copy).set(value);
-        chunks.push(copy);
-        setProgress(Math.min(0.99, received / sizeBytes));
-      }
-      if (received !== sizeBytes) throw new Error("rom-load-failed");
-      const rom = new Blob(chunks, { type: "application/octet-stream" });
-      if (rom.size !== sizeBytes) throw new Error("rom-load-failed");
+      const rom = await readExactRomBlob(response, sizeBytes, NDS_PLAYER_MAX_ROM_BYTES, setProgress);
       const romSha256 = await sha256Blob(rom);
       romShaRef.current = romSha256;
       setProgress(1);
@@ -253,14 +222,12 @@ export function NdsPlayer({ playerOrigin: configuredPlayerOrigin, gameId, userId
 
       const nonce = id();
       nonceRef.current = nonce;
+      setFrameNonce(nonce);
       launchRef.current = {
         type: "pixzer-launch", nonce, sourceOrigin: window.location.origin,
         core, title, rom,
         ...(initialState ? { initialState } : {}),
         ...(initialBattery ? { initialBattery } : {}),
-        ...(core === "melonds" && firmware.bios7 && firmware.bios9 && firmware.firmware
-          ? { firmware: { bios7: firmware.bios7, bios9: firmware.bios9, firmware: firmware.firmware } }
-          : {}),
       };
       setPhase("launching");
     } catch (caught) {
@@ -302,11 +269,6 @@ export function NdsPlayer({ playerOrigin: configuredPlayerOrigin, gameId, userId
     } catch { setNotice("Fullscreen was blocked by this browser; the player remains responsive."); }
   }
 
-  function updateFirmware(kind: keyof FirmwareFiles, file: File | null) {
-    setFirmware((current) => ({ ...current, [kind]: file }));
-    setError(null);
-  }
-
   const isBusy = phase === "downloading" || phase === "launching" || phase === "loading";
   return <section className="space-y-4" aria-labelledby="nds-player-heading">
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -322,20 +284,13 @@ export function NdsPlayer({ playerOrigin: configuredPlayerOrigin, gameId, userId
     </div>
 
     <div className="rounded-2xl border border-token bg-surface-soft p-4">
-      <label className="block text-sm font-medium" htmlFor="nds-core">Emulator core</label>
-      <select className="mt-2 min-h-11 w-full max-w-md rounded-lg border border-token bg-background px-3 text-sm" id="nds-core" onChange={(event) => setCore(event.currentTarget.value as PlayerCore)} value={core}>
-        <option value="desmume2015">DeSmuME 2015 · starts without BIOS files</option>
-        <option value="melonds">melonDS · requires your own BIOS and firmware</option>
-      </select>
-      {core === "melonds" && <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        {([["bios7", "bios7.bin"], ["bios9", "bios9.bin"], ["firmware", "firmware.bin"]] as const).map(([key, label]) => <label className="block text-xs text-muted" key={key}>{label}<input accept=".bin,application/octet-stream" className="mt-1 block w-full text-xs" onChange={(event) => updateFirmware(key, event.currentTarget.files?.[0] ?? null)} type="file" /></label>)}
-        <p className="text-xs leading-5 text-muted sm:col-span-3">Select only firmware you are legally entitled to use. These files stay in memory in this tab, are not added to the ROM library, are not persisted, and are never sent to pixzer&apos;s server. DeSmuME 2015 remains the default and does not need them.</p>
-      </div>}
+      <p className="text-sm font-medium">Emulator core</p>
+      <p className="mt-2 text-xs text-muted">DeSmuME 2015 runs without distributing BIOS or firmware files.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <button className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-[var(--accent-contrast)] disabled:opacity-50" disabled={isBusy} onClick={() => void startGame()} type="button">{phase === "downloading" ? "Downloading…" : phase === "loading" || phase === "launching" ? "Starting…" : phase === "ready" ? "Restart game" : "Play"}</button>
         {phase === "downloading" && <span className="text-xs text-muted">Verified download: {Math.round(progress * 100)}%</span>}
         {phase === "loading" && <span className="text-xs text-muted">Loading the pinned DS core…</span>}
-        {phase === "ready" && <span className="text-xs text-muted">Game running. Click/tap the play area once if audio is blocked.</span>}
+        {phase === "ready" && <span className="text-xs text-muted">Emulator loaded. Click or tap the play area to start audio and begin the game.</span>}
       </div>
       {phase === "downloading" && <progress aria-label="Verified game download" className="mt-3 block h-2 w-full accent-[var(--accent)]" max={1} value={progress} />}
       {error && <p className="mt-3 text-sm text-accent" role="alert">{error}</p>}
@@ -348,15 +303,15 @@ export function NdsPlayer({ playerOrigin: configuredPlayerOrigin, gameId, userId
         allow="fullscreen; gamepad; screen-wake-lock"
         allowFullScreen
         className="block h-[min(78vh,900px)] min-h-[420px] w-full border-0 sm:min-h-[560px]"
-        key={nonceRef.current}
+        key={frameNonce}
         onLoad={onFrameLoad}
         ref={frameRef}
         referrerPolicy="origin"
         sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"
-        src={`${playerOrigin}/emulator/nds-frame.html`}
+        src={`${playerOrigin}/nds-frame.html`}
         title={`Nintendo DS game ${title}`}
       />
     </div>}
-    <p className="text-xs leading-5 text-subtle">ROM bytes load through pixzer&apos;s authenticated Drive download route and are passed only to this cross-origin sandboxed browser frame. This preview uses EmulatorJS 4.2.3 and DeSmuME 2015; it does not sync saves to Drive.</p>
+    <p className="text-xs leading-5 text-subtle">ROM bytes load through pixzer&apos;s authenticated Drive download route and are passed only to this cross-origin browser frame. Emulator assets are served from pixzer&apos;s separate player origin; saves remain on this device and are not synced to Drive.</p>
   </section>;
 }

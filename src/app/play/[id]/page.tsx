@@ -47,7 +47,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           body="The game runs in your browser after an authenticated, integrity-checked Drive download. Local save states belong to this account and device; pixzer does not upload or sync them. Do not close the tab while a save is being written."
         />
         <p className="mt-3 text-xs leading-5 text-subtle">
-          Experimental preview runtime: <a className="underline" href="https://github.com/EmulatorJS/EmulatorJS/blob/main/LICENSE" rel="noreferrer" target="_blank">EmulatorJS GPL-3.0</a> and <a className="underline" href="https://docs.libretro.com/library/desmume_2015/" rel="noreferrer" target="_blank">DeSmuME 2015 GPLv2</a>. The pinned runtime currently loads from the EmulatorJS CDN; ROM bytes are not uploaded by pixzer, but CDN code runs in the isolated player frame. Review the <a className="underline" href="https://github.com/EmulatorJS/EmulatorJS" rel="noreferrer" target="_blank">EmulatorJS source</a> and <a className="underline" href="https://github.com/libretro/desmume2015" rel="noreferrer" target="_blank">DeSmuME 2015 source</a> before redistribution.
+          Experimental preview runtime: pinned EmulatorJS and DeSmuME 2015 assets are served from pixzer&apos;s separate player origin; no emulator code is requested from a CDN. Review the bundled licenses and source in the repository before redistribution. EmulatorJS is GPLv3 and DeSmuME 2015 is GPLv2, so compatibility of this combined distribution still needs legal review.
         </p>
       </div>
     </AppShell>
