@@ -211,6 +211,9 @@ for (const fixture of fixtures) {
         .toBeGreaterThan(0.0001);
     }
 
+    await frame.locator(".ejs_virtualGamepad_open").click();
+    const menuBar = frame.locator(".ejs_menu_bar");
+    await expect(menuBar).not.toHaveClass(/ejs_menu_bar_hidden/);
     await frame.getByRole("button", { name: /save state/i }).click();
     try {
       await expect(page.locator("#status")).toHaveAttribute(
