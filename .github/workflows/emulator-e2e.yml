@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 30
     env:
       CI: "true"
-      PIXZER_TEST_ROM_DIR: ${{ runner.temp }}/pixzer-emulator-fixtures
       PIXZER_PLAYER_PORT: "3001"
       PIXZER_E2E_PARENT_PORT: "3100"
     steps:
@@ -35,6 +34,10 @@ jobs:
       - name: Install Chromium and OS dependencies
         run: npx playwright install --with-deps chromium
       - name: Fetch legal fixtures to runner temp and verify SHA-256
+        env:
+          PIXZER_TEST_ROM_DIR: ${{ runner.temp }}/pixzer-emulator-fixtures
         run: node scripts/download-emulator-test-fixtures.mjs
       - name: Run five-console isolated player E2E
+        env:
+          PIXZER_TEST_ROM_DIR: ${{ runner.temp }}/pixzer-emulator-fixtures
         run: npm run test:e2e:emulator
