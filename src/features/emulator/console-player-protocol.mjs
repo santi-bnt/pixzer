@@ -1,4 +1,6 @@
-const MAX_SAVE_BYTES = 16 * 1024 * 1024;
+// N64 states from the pinned Mupen64Plus-Next build are ~16.01 MiB.
+// Keep a strict bounded payload while allowing that verified snapshot size.
+const MAX_SAVE_BYTES = 20 * 1024 * 1024;
 const SAFE_ERRORS = new Set([
   "rom-load-failed",
   "core-load-failed",

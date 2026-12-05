@@ -55,6 +55,9 @@
           ? new URL(document.referrer).origin
           : "";
         const MAX_ROM_BYTES = 256 * 1024 * 1024;
+        // N64 Mupen64Plus-Next states are about 16.01 MiB. Keep a strict cap,
+        // with bounded headroom for the largest supported core snapshots.
+        const MAX_SAVE_BYTES = 20 * 1024 * 1024;
         let activeNonce = "";
         let gameStarted = false;
         let romUrl = "";
@@ -82,7 +85,7 @@
           if (
             !(bytes instanceof Uint8Array) ||
             bytes.byteLength === 0 ||
-            bytes.byteLength > 16 * 1024 * 1024
+            bytes.byteLength > MAX_SAVE_BYTES
           )
             return;
           send(type, { payload: bytes.slice() });
@@ -146,6 +149,11 @@
           EJS.EJS_gameUrl = romUrl;
           EJS.EJS_gameName = title;
           EJS.EJS_controlScheme = message.controlScheme;
+          // DeSmuME 2015 defaults the stylus to relative mouse mode. Use the
+          // core's touch pointer mode so lower-screen taps map to DS pixels.
+          EJS.EJS_defaultOptions = message.consoleId === "nds"
+            ? { desmume_pointer_type: "touch" }
+            : {};
           EJS.EJS_disableLocalStorage = true;
           EJS.EJS_disableDatabases = true;
           EJS.EJS_AdUrl = "";

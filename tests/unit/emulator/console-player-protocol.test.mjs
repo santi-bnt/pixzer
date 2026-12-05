@@ -82,6 +82,18 @@ test("bounds save payloads and rejects malformed message values", () => {
     "n",
   );
   assert.equal(accepted?.type, "save-battery");
+  const verifiedN64StateBytes = 16_793_440;
+  assert.equal(
+    parsePlayerFrameMessage(
+      {
+        type: "save-state",
+        payload: new Uint8Array(verifiedN64StateBytes),
+        nonce: "n",
+      },
+      "n",
+    )?.type,
+    "save-state",
+  );
   assert.equal(parsePlayerFrameMessage(null, "n"), null);
 });
 

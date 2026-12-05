@@ -41,3 +41,21 @@ jobs:
         env:
           PIXZER_TEST_ROM_DIR: ${{ runner.temp }}/pixzer-emulator-fixtures
         run: npm run test:e2e:emulator
+      - name: Sanitize Playwright diagnostics and traces
+        if: always()
+        env:
+          PIXZER_TEST_ROM_DIR: ${{ runner.temp }}/pixzer-emulator-fixtures
+        run: >-
+          python3 scripts/sanitize-emulator-artifacts.py
+          --self-test
+          --fixtures "$PIXZER_TEST_ROM_DIR"
+          --source test-results/emulator-e2e
+          --destination test-results/emulator-e2e-safe
+      - name: Upload sanitized failure evidence
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: emulator-e2e-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/emulator-e2e-safe/
+          if-no-files-found: warn
+          retention-days: 7
