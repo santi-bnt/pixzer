@@ -16,6 +16,26 @@ The `frame-ancestors` list in `vercel.json` is deliberately exact. Add the exact
 
 The static origin executes only local scripts, uses a restrictive CSP, and has no access to pixzer's cookies because it is a different origin. The parent sends a game Blob only after the server's authenticated Google Drive route has verified ownership, size, and provider checksum. The player returns save bytes to the authenticated parent through a nonce-bound, origin-checked message channel; saves remain local to the account/device partition.
 
+## Preview readiness and access control (2026-12-11)
+
+The pixzer app Preview for the player branch reports a successful Vercel check, but this checkout is not linked to a Vercel project and has no Vercel CLI available, so the exact deployment URL, project settings, protection state, and Preview variables could not be inspected here. The separate `player-origin` Vercel project is not verified as deployed. Keep the app Preview behind Vercel Authentication; do not add a protection bypass or alter Production variables.
+
+When an authorized Vercel operator configures the separate static project, use these exact project fields:
+
+- **Git repository:** `santi-bnt/pixzer`
+- **Root Directory:** `player-origin`
+- **Framework Preset:** `Other`
+- **Output Directory:** `public` (already set in `vercel.json`)
+- **Build/Install Command:** leave unset; this folder is a static asset site with no package install or build step.
+- **Environment Variables:** none in the static player project.
+- **Preview protection:** keep Vercel Authentication enabled. Do not bypass it to make the iframe load; verify the protected cross-origin iframe flow with an authorized browser session first.
+
+In the pixzer app project's **Preview** environment only, `PIXZER_EMULATOR_PLAYER_ORIGIN` must equal the final HTTPS origin assigned to that static project, with no path or trailing slash. In `player-origin/vercel.json`, `frame-ancestors` must contain only the exact app origins authorized to embed it: keep `https://pixzer.vercel.app` and loopback development origins as appropriate, and add the exact stable pixzer Preview origin only after Vercel assigns and verifies it. Never use a `*.vercel.app` wildcard. The current CSP has no app Preview origin, so the deployed frame must not be treated as Preview-ready yet.
+
+The app's Vercel check is not an authenticated Drive test. On 2026-12-11, the authorized Supabase test project was returned as inactive by the read-only project check, while the local Docker engine was unavailable. No Auth session, Drive connection, private ROM, or save was accessed. Do not substitute the production Supabase project. Resume an approved test database or start the existing isolated local stack before testing `/library` → authenticated download/integrity check → gameplay → local save → close/reopen/restore. The 134.2 MB ROM has not been streamed in this branch; small emulator fixtures do not establish its performance.
+
+Do not make the static core origin public until the license and corresponding-source/build-provenance gates in [`ASSET-PROVENANCE.md`](./ASSET-PROVENANCE.md) are resolved. Vercel Preview deployment success does not clear these distribution obligations.
+
 ## Asset provenance and license review
 
 The browser runtime is EmulatorJS 4.2.3 (`@emulatorjs/emulatorjs` npm package) with self-hosted cores at the same version. `public/data/src` is the readable upstream runtime source; the runtime's update check and external core fallback have been removed. Core archives and reports are local. Exact package integrity, extracted-file SHA-256 values and source references are in `ASSET-PROVENANCE.md`.

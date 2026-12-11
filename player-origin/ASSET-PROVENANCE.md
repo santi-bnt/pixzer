@@ -28,3 +28,11 @@ License texts are under `public/licenses/`. The core npm packages do not contain
 The EmulatorJS update-check request and remote core fallback were removed from the vendored source. The player CSP allows scripts, data, workers, and connections only from its own origin or `blob:` URLs. Keep this policy in place and verify the browser network log after asset upgrades.
 
 No ROM, BIOS dump, firmware dump, proprietary save, or user library file is included.
+
+## Public-origin audit result (2026-12-11)
+
+**Stop-ship for public distribution of the static player assets.** The hashes and package versions pin the bytes present in this repository, but they do not establish that each distributed WASM/core data file was built from the listed source revision. In particular, the npm package `gitHead` points to the EmulatorJS monorepo release; the retained upstream core sources are separate snapshots, and there is no matching per-core build manifest, toolchain/version record, or reproducible build proving correspondence. A source snapshot and a binary hash alone do not satisfy that evidence gap.
+
+The license inventory also requires qualified review before conveying these artifacts together: the EmulatorJS runtime is GPL-3.0, while the recorded DeSmuME 2015 and Mupen64Plus-Next core packages identify GPL-2.0 and mGBA identifies MPL-2.0 with an “Incompatible With Secondary Licenses” notice. The exact legal treatment of these separately served but browser-composed modules must be reviewed; do not assume that serving them from another origin removes license conditions. Mozilla's MPL 2.0 §§3.3 and 10.4 and its [MPL/GPL guidance](https://www.mozilla.org/en-US/MPL/2.0/FAQ/#q14) describe the larger-work and secondary-license constraints. The GNU project's [GPLv2/GPLv3 compatibility rationale](https://www.gnu.org/doc/Press-use/fsfs3-hardcover.pdf) explains the general compatibility concern; it is not a case-specific legal opinion.
+
+Before any public player origin is enabled, obtain a core-by-core corresponding-source and build-provenance package (source revision, patches, build scripts, toolchain and exact output hashes), verify all license notices/source-offer requirements, and obtain legal review of the runtime/core combinations. Until those gates are closed, a successful Preview build is not authorization to make `player-origin` publicly reachable.
