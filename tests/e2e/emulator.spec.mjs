@@ -8,13 +8,13 @@ const fixtures = [
   { console: "gbc", input: ["Enter", "z", "ArrowRight", "z"], audio: true },
   {
     console: "gba",
-    // Enter leaves the startup splash; Z is GBA A (X maps to B), selects
-    // one player, and a second A releases the ball so collision SFX are heard.
+    // @rkanoid waits 600 VBlanks before its title/menu. Enter is START and
+    // selects one player; hold A (Z) while positioning, then release A to serve.
     input: ["Enter", "z", "ArrowRight", "ArrowLeft", "z"],
     inputDelayMs: 700,
     audio: true,
     audioWindowMs: 10_000,
-    waitBeforeInputMs: 5_500,
+    waitBeforeInputMs: 12_000,
     waitAfterInputMs: 2_000,
   },
   {
@@ -200,6 +200,9 @@ async function sampleAudio(frame, durationMs = 3_000) {
   return frame.evaluate(async (sampleDuration) => {
     const contexts = window.__pixzerAudioContexts ?? [];
     const taps = window.__pixzerAudioTaps ?? [];
+    const manager = window.EJS_emulator?.gameManager;
+    const audioLibrary = manager?.Module?.AL ?? window.Module?.AL ?? null;
+    const audioCoreContext = audioLibrary?.currentCtx ?? null;
     const measurements = [];
     const endAt = performance.now() + sampleDuration;
     while (performance.now() < endAt) {
@@ -226,6 +229,19 @@ async function sampleAudio(frame, durationMs = 3_000) {
       contextStates: contexts.map((context) => context.state),
       stateTransitions: window.__pixzerAudioTransitions ?? [],
       connectedOutputs: taps.length,
+      sourceNodes: taps.map((tap) => tap.sourceNode),
+      audioRuntime: {
+        core: manager?.EJS?.getCore?.() ?? null,
+        libraryPresent: Boolean(audioLibrary),
+        currentContextPresent: Boolean(audioCoreContext),
+        sampleRate: audioCoreContext?.audioCtx?.sampleRate ?? null,
+        contextState: audioCoreContext?.audioCtx?.state ?? null,
+        sourceCount: audioCoreContext?.sources?.length ?? null,
+        sourceGains: (audioCoreContext?.sources ?? []).map((source) => ({
+          nodeType: source.gain?.constructor?.name ?? null,
+          value: source.gain?.gain?.value ?? null,
+        })),
+      },
       measurementWindows: measurements.length,
       audibleWindows: measurements.filter((entry) => entry.peak > 0.0001).length,
       maximumPeak: Math.max(0, ...measurements.map((entry) => entry.peak)),
@@ -260,6 +276,7 @@ test.afterEach(async ({ page }, testInfo) => {
           return line?.split("|")[1] ?? null;
         };
         const taps = window.__pixzerAudioTaps ?? [];
+        const alContext = manager?.Module?.AL?.currentCtx;
         let peak = 0;
         for (const tap of taps) {
           const values = new Float32Array(tap.analyser.fftSize);
@@ -273,6 +290,15 @@ test.afterEach(async ({ page }, testInfo) => {
           canvas: canvas ? { width: canvas.width, height: canvas.height } : null,
           contextStates: (window.__pixzerAudioContexts ?? []).map((context) => context.state),
           connectedOutputs: taps.length,
+          audioLibrary: alContext ? {
+            state: alContext.audioCtx?.state ?? null,
+            sourceCount: alContext.sources?.length ?? null,
+            sources: (alContext.sources ?? []).map((source) => ({
+              gainNode: source.gain?.constructor?.name ?? null,
+              gainValue: source.gain?.gain?.value ?? null,
+            })),
+            tappedNodes: taps.map((tap) => tap.sourceNode),
+          } : null,
           currentPeak: peak,
           stateProbe,
           pointerEvents: window.__pixzerPointerEvents ?? [],
@@ -402,7 +428,11 @@ for (const fixture of fixtures) {
         if (destination === this.context.destination) {
           const analyser = this.context.createAnalyser();
           analyser.fftSize = 1024;
-          audioTaps.push({ context: this.context, analyser });
+          audioTaps.push({
+            context: this.context,
+            analyser,
+            sourceNode: this.constructor?.name ?? "unknown",
+          });
           connect.call(this, analyser);
           connect.call(analyser, destination);
           return analyser;
