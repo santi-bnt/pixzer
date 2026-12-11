@@ -1,0 +1,89 @@
+name: Supabase test project keep-alive
+
+on:
+  schedule:
+    # Run 17 minutes past every eighth hour (UTC), away from the top of the hour.
+    - cron: "17 */8 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: supabase-test-keepalive
+  cancel-in-progress: false
+
+jobs:
+  read-only-probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: pixzer-drive-test
+    steps:
+      - name: Verify target and execute read-only database query
+        id: probe
+        env:
+          PIXZER_TEST_SUPABASE_URL: ${{ secrets.PIXZER_TEST_SUPABASE_URL }}
+          PIXZER_TEST_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PIXZER_TEST_SUPABASE_PUBLISHABLE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const expectedProjectRef = "zkgvbxcanjuqbnvrnnmc";
+          const urlValue = process.env.PIXZER_TEST_SUPABASE_URL;
+          const key = process.env.PIXZER_TEST_SUPABASE_PUBLISHABLE_KEY;
+          if (!urlValue || !key) throw new Error("Required test-project secrets are missing.");
+
+          const url = new URL(urlValue);
+          const expectedOrigin = `https://${expectedProjectRef}.supabase.co`;
+          if (url.origin !== expectedOrigin || !["", "/"].includes(url.pathname) || url.search || url.hash || url.username || url.password) {
+            throw new Error("Supabase URL does not match the authorized test project.");
+          }
+
+          const legacyRole = (() => {
+            const payloadPart = key.split(".")[1];
+            if (!payloadPart) return null;
+            try {
+              return JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8")).role ?? null;
+            } catch {
+              return null;
+            }
+          })();
+          if (!key.startsWith("sb_publishable_") && legacyRole !== "anon") {
+            throw new Error("Only a publishable or legacy anon key is permitted.");
+          }
+
+          const response = await fetch(`${expectedOrigin}/rest/v1/rpc/pixzer_keepalive_probe`, {
+            method: "POST",
+            headers: {
+              apikey: key,
+              "content-type": "application/json",
+              accept: "application/json",
+            },
+            body: "{}",
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.timeout(15_000),
+          });
+          if (!response.ok) {
+            throw new Error(`Read-only RPC failed with HTTP ${response.status}.`);
+          }
+          const result = await response.json();
+          if (result !== 1) throw new Error("Read-only RPC returned an unexpected response.");
+          console.log(`Read-only SQL probe succeeded for project ${expectedProjectRef}.`);
+          NODE
+
+      - name: Report result
+        if: always()
+        env:
+          PROBE_OUTCOME: ${{ steps.probe.outcome }}
+        shell: bash
+        run: |
+          {
+            echo "## Supabase test keep-alive"
+            echo
+            echo "- Project: \`zkgvbxcanjuqbnvrnnmc\`"
+            echo "- Read-only query: \`${PROBE_OUTCOME}\`"
+            if [[ "$PROBE_OUTCOME" != "success" ]]; then
+              echo "- Action needed: inspect the failed probe step and verify the test-only GitHub environment secrets. No credential values are logged."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
