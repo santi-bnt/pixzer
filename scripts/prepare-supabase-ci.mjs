@@ -28,6 +28,9 @@ const migrationMap = [
   ["0006_drive_user_rate_limits.sql", "20261125000004_drive_user_rate_limits.sql"],
   ["20261129023110_smart_game_library_metadata_and_content_dedup.sql", "20261125000005_smart_game_library_metadata_and_content_dedup.sql"],
 ];
+const testSupportMigrationMap = [
+  ["pixzer_keepalive_probe.sql", "20261125000006_pixzer_test_keepalive_probe.sql"],
+];
 
 const existing = (await readdir(path.join(source, "migrations"))).sort();
 const expected = migrationMap.map(([name]) => name);
@@ -43,6 +46,9 @@ await cp(path.join(source, "config.toml"), path.join(project, "config.toml"));
 for (const [from, to] of migrationMap) {
   await cp(path.join(source, "migrations", from), path.join(migrations, to));
 }
+for (const [from, to] of testSupportMigrationMap) {
+  await cp(path.join(source, "test-support", from), path.join(migrations, to));
+}
 for (const name of [
   "0002_auth_rls.test.sql",
   "0003_profile_provisioning.test.sql",
@@ -50,6 +56,7 @@ for (const name of [
   "0005_google_drive_storage.test.sql",
   "0006_google_drive_upload_leases.test.sql",
   "0007_drive_user_rate_limits.test.sql",
+  "0008_pixzer_test_keepalive.test.sql",
 ]) {
   await cp(path.join(source, "tests", name), path.join(tests, name));
 }
@@ -70,9 +77,12 @@ await writeFile(
 );
 
 const migrationNames = (await readdir(migrations)).sort();
+const expectedWorkspaceMigrations = [...migrationMap, ...testSupportMigrationMap]
+  .map(([, destination]) => destination)
+  .sort();
 if (
-  migrationNames.length !== migrationMap.length ||
-  migrationNames.some((name, i) => name !== migrationMap[i][1])
+  migrationNames.length !== expectedWorkspaceMigrations.length ||
+  migrationNames.some((name, i) => name !== expectedWorkspaceMigrations[i])
 ) {
   throw new Error(
     "Temporary migration mapping did not produce the expected ordered schema",
