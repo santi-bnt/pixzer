@@ -48,3 +48,25 @@ export function shouldReplaceFilenameTitle(title, fileName) {
   const stem = fileName.replace(/\.[^.]+$/, "");
   return title.trim().toLowerCase() === stem.trim().toLowerCase();
 }
+
+/**
+ * Recognize the old DS parser's exact title+publisher concatenation only when
+ * both the stored parser output and the newly parsed banner corroborate it.
+ * This is a proposal signal, never permission to silently rewrite a title.
+ */
+export function matchesLegacyConcatenatedPublisherTitle(currentTitle, previousMetadata, parsedMetadata) {
+  if (typeof currentTitle !== "string" || !currentTitle ||
+      !previousMetadata || typeof previousMetadata !== "object" ||
+      !parsedMetadata || typeof parsedMetadata !== "object" ||
+      !Array.isArray(previousMetadata.bannerTitles) || !Array.isArray(parsedMetadata.bannerTitles)) return false;
+  const exactTitle = currentTitle.normalize("NFC").trim();
+  const recordedOldTitle = previousMetadata.bannerTitles.some((entry) =>
+    entry && typeof entry.title === "string" && entry.title.normalize("NFC").trim() === exactTitle);
+  const proposal = previousMetadata.legacyTitleProposal;
+  const priorProposalMatches = proposal && typeof proposal === "object" && proposal.previousTitle === exactTitle;
+  if (!recordedOldTitle && !priorProposalMatches) return false;
+  return parsedMetadata.bannerTitles.some((entry) =>
+    entry && typeof entry.title === "string" && typeof entry.publisher === "string" &&
+    `${entry.title}${entry.publisher}`.normalize("NFC").trim() === exactTitle &&
+    entry.title.trim().length >= 2 && entry.publisher.trim().length >= 2);
+}
