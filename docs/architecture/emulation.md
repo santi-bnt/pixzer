@@ -1,25 +1,26 @@
-# Emulator architecture (Phase 1 proposal)
+# Emulator architecture and compatibility status
 
 ## Status
 
-EmulatorJS is a plausible candidate, not an integrated feature. pixzer does not yet load the library, run a ROM, or provide BIOS files. No console is accepted as compatible until a redistributable homebrew ROM is executed through the complete production-like flow on supported browsers and results are recorded.
+pixzer has a shared **experimental browser player** configured for GB, GBC, GBA, NDS, and N64. The existing DS proof loaded the GPLv3 Pong DS fixture with EmulatorJS 4.2.3 / DeSmuME 2015 and displayed both screens. No real-browser gameplay test has been recorded for GB, GBC, GBA, or N64 in this change, and the DS test did not establish controls, audio, or save recovery. None of the five consoles is currently accepted as supported until the complete matrix below passes. See [`nds-player-preview.md`](./nds-player-preview.md) for the historical DS evidence and limitations.
 
 ## Current feasibility findings
 
 The official EmulatorJS system pages list these cores:
 
-| Target                    | EmulatorJS system/core                                       | Notes                                                                                                                                                                                |
-| ------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Game Boy / Game Boy Color | `gb` defaults to Gambatte; mGBA also listed                  | Docs list optional GB/GBC BIOS. Verify both `.gb` and `.gbc` homebrew independently.                                                                                                 |
-| Game Boy Advance          | `gba` defaults to mGBA                                       | Docs list optional GBA BIOS. Test `.gba` with a redistributable homebrew ROM.                                                                                                        |
-| Nintendo DS               | `nds` defaults to melonDS; DeSmuME and DeSmuME 2015 listed   | The melonDS docs list required ARM7/ARM9 BIOS and firmware. Do not bundle proprietary firmware; Phase 2+ must decide whether user-supplied firmware is supported and safely handled. |
-| Nintendo 64               | `n64` defaults to Mupen64Plus Next; Parallel-N64 also listed | EmulatorJS documents Parallel-N64 fallback on iOS. WebGL/GPU and core variance require a separate compatibility matrix.                                                              |
+| Target | Configured core        | Runtime state in this branch                                                                                            | Validation still required                                                                             |
+| ---    | ---                    | ---                                                                                                                     | ---                                                                                                   |
+| GB     | Gambatte               | Self-hosted 4.2.3 normal + legacy assets; `gb` controls                                                                 | Homebrew game launch, video/audio, controls, save/reopen, browser/device results                      |
+| GBC    | Gambatte               | Same core assets; `gb` controls                                                                                         | Independently boot `.gbc`; video/audio, controls, save/reopen, browser/device results                 |
+| GBA    | mGBA                   | Self-hosted 4.2.3 normal + legacy assets; `gba` controls                                                                | Homebrew game launch, video/audio, controls, save/reopen, browser/device results                      |
+| NDS    | DeSmuME 2015           | Existing self-hosted assets and DS control scheme; prior browser evidence is only title/language screen + both displays | Playable match/gameplay, touch/input, audio, save/reopen, authenticated Drive route, browsers/devices |
+| N64    | Mupen64Plus-Next       | Self-hosted 4.2.3 normal + legacy assets; N64 control scheme includes analog/C controls in EmulatorJS UI                | Licensed homebrew launch, video/audio, analog/C controls, save/reopen, browser/device results         |
 
-These are core availability statements from EmulatorJS documentation, not pixzer compatibility results. The project describes itself as WebAssembly-based and says modern browsers are supported, but our product should use a tested support matrix rather than adopting that broad claim. Core and browser performance varies by device.
+These configured cores are not proof of compatibility. All launch routes remain marked experimental in the UI. Core and browser performance varies by device. The app downloads the game through its authenticated API, validates the stream, computes SHA-256, then passes a Blob only to the dedicated cross-origin player frame. Saves use the existing per-account IndexedDB repository and a slot identifier containing console, core, version, and ROM checksum. No cloud save sync is implemented.
 
 ## License and distribution review
 
-The EmulatorJS repository currently carries GPL-3.0. EmulatorJS is an integration candidate only after a license review covering the exact pinned release, included core binaries, core source and licenses, and our method of distribution. A separate iframe does not automatically settle whether the combined delivered product has obligations. Preserve notices and source/license access as required if adopted; get legal review before shipping. Do not treat ROMs or console BIOS/firmware as included or licensed by EmulatorJS.
+EmulatorJS is GPL-3.0; Gambatte and Mupen64Plus-Next core builds are GPL-2.0; mGBA is MPL-2.0. This distribution therefore has unresolved license-compatibility and corresponding-source/build-provenance issues. The full upstream license texts and pinned package/file hashes are recorded in `player-origin/ASSET-PROVENANCE.md` and `player-origin/public/licenses/`. The extra npm core archives do not provide source trees or a reproducible binary build manifest. This work is not cleared for production/public distribution; resolve the license review and complete corresponding source/build provenance first. Do not treat ROMs or console BIOS/firmware as included or licensed by EmulatorJS.
 
 Pin an exact release and self-host reviewed assets. Do not load an unpinned `latest` CDN build in production. Keep emulator distribution, notices, and source offer aligned with the release. Generate an SBOM/license inventory during integration.
 

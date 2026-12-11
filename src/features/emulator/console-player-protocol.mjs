@@ -1,0 +1,98 @@
+// N64 states from the pinned Mupen64Plus-Next build are ~16.01 MiB.
+// Keep a strict bounded payload while allowing that verified snapshot size.
+const MAX_SAVE_BYTES = 20 * 1024 * 1024;
+const SAFE_ERRORS = new Set([
+  "rom-load-failed",
+  "core-load-failed",
+  "firmware-required",
+  "firmware-invalid",
+  "unsupported-browser",
+  "emulator-failed",
+]);
+
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isBytes(value) {
+  if (value instanceof Uint8Array)
+    return value.byteLength > 0 && value.byteLength <= MAX_SAVE_BYTES;
+  return (
+    value instanceof ArrayBuffer &&
+    value.byteLength > 0 &&
+    value.byteLength <= MAX_SAVE_BYTES
+  );
+}
+
+/** Accept only a separate HTTPS player origin, with HTTP limited to local dev hosts. */
+export function resolvePlayerOrigin(configuredOrigin, appOrigin) {
+  if (typeof configuredOrigin !== "string" || !configuredOrigin) return null;
+  try {
+    const parsed = new URL(configuredOrigin);
+    const local =
+      parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (
+      (parsed.protocol !== "https:" &&
+        !(local && parsed.protocol === "http:")) ||
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== "/" ||
+      parsed.search ||
+      parsed.hash ||
+      parsed.origin === appOrigin
+    )
+      return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+/** Validates the narrow message surface exposed by the opaque-origin player frame. */
+export function parsePlayerFrameMessage(value, nonce) {
+  if (!isRecord(value) || typeof value.type !== "string") return null;
+  if (value.type === "frame-ready") return { type: "frame-ready" };
+  if (value.nonce !== nonce) return null;
+
+  if (
+    value.type === "status" &&
+    ["loading", "ready", "error"].includes(value.status)
+  ) {
+    const progress =
+      typeof value.progress === "number" && Number.isFinite(value.progress)
+        ? Math.min(1, Math.max(0, value.progress))
+        : undefined;
+    const errorCode =
+      value.status === "error" &&
+      typeof value.errorCode === "string" &&
+      SAFE_ERRORS.has(value.errorCode)
+        ? value.errorCode
+        : undefined;
+    return {
+      type: "status",
+      status: value.status,
+      ...(progress === undefined ? {} : { progress }),
+      ...(errorCode ? { errorCode } : {}),
+    };
+  }
+
+  if (
+    (value.type === "save-state" || value.type === "save-battery") &&
+    isBytes(value.payload)
+  ) {
+    return { type: value.type, payload: value.payload };
+  }
+
+  if (
+    value.type === "request-load-state" ||
+    value.type === "request-load-battery" ||
+    value.type === "frame-exit"
+  ) {
+    return { type: value.type };
+  }
+
+  return null;
+}
+
+export const PLAYER_MAX_ROM_BYTES = 256 * 1024 * 1024;
+export const PLAYER_MAX_SAVE_BYTES = MAX_SAVE_BYTES;
