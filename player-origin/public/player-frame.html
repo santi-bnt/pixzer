@@ -152,7 +152,10 @@
           // DeSmuME 2015 defaults the stylus to relative mouse mode. Use the
           // core's touch pointer mode so lower-screen taps map to DS pixels.
           EJS.EJS_defaultOptions = message.consoleId === "nds"
-            ? { desmume_pointer_type: "touch" }
+            ? {
+                desmume_pointer_mouse: "enabled",
+                desmume_pointer_type: "touch",
+              }
             : {};
           EJS.EJS_disableLocalStorage = true;
           EJS.EJS_disableDatabases = true;

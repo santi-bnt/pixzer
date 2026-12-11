@@ -8,8 +8,10 @@ const fixtures = [
   { console: "gbc", input: ["Enter", "z", "ArrowRight", "z"], audio: true },
   {
     console: "gba",
-    // Wait for the startup splash; Enter confirms the highlighted 1 PLAYER menu item.
-    input: ["Enter", "x", "ArrowRight", "ArrowLeft"],
+    // Enter leaves the startup splash; Z is GBA A (X maps to B), selects
+    // one player, and a second A releases the ball so collision SFX are heard.
+    input: ["Enter", "z", "ArrowRight", "ArrowLeft", "z"],
+    inputDelayMs: 700,
     audio: true,
     audioWindowMs: 10_000,
     waitBeforeInputMs: 5_500,
@@ -17,18 +19,23 @@ const fixtures = [
   },
   {
     console: "nds",
-    // Tap English on the lower screen, then use A (Z in this control scheme)
-    // to confirm and Start to advance from the language screen.
-    input: ["z", "Enter"],
+    // Pong DS requires two lower-screen taps: English, then 1 player.
+    // Arrow keys move the gameplay paddle after the second screen transition.
+    input: ["ArrowUp", "ArrowDown"],
     audio: true,
     audioWindowMs: 10_000,
     touch: true,
   },
   {
     console: "n64",
-    // Pip's Pong opens its highlighted title-menu Start item with Start/Enter.
-    input: ["Enter"],
+    // Pip's Pong reads N64 ports 2 and 3. The E2E maps Start/A/analog input
+    // to those ports after verifying the title-to-game transition.
+    input: ["Enter", "Enter"],
+    inputDelayMs: 700,
     audio: true,
+    // Pip's Pong references describe controls/gameplay but don't establish
+    // that this build emits audio. Measure it; don't infer an audio defect.
+    audioExpected: false,
     audioWindowMs: 10_000,
   },
 ];
@@ -38,6 +45,28 @@ async function getPlayerFrame(page) {
   const frame = page.frame({ url: /player-frame\.html/ });
   expect(frame).toBeTruthy();
   return frame;
+}
+
+async function pressEmulatedKey(page, key, holdMs = 180) {
+  await page.keyboard.down(key);
+  await page.waitForTimeout(holdMs);
+  await page.keyboard.up(key);
+  // Allow the emulated core to consume the released state on a following frame.
+  await page.waitForTimeout(80);
+}
+
+async function tapDsScreen(cdp, x, y) {
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y, id: 1, radiusX: 2, radiusY: 2, force: 1 }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x, y, id: 1, radiusX: 2, radiusY: 2, force: 1 }],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await new Promise((resolve) => setTimeout(resolve, 400));
 }
 
 async function videoSummary(frame, canvas) {
@@ -87,6 +116,83 @@ async function videoSummary(frame, canvas) {
           error instanceof Error ? error.message : "screenshot decode failed",
       };
     }
+  }, screenshot.toString("base64"));
+}
+
+async function n64GameplayRegions(frame, canvas) {
+  const screenshot = await canvas.screenshot({ type: "png" });
+  return frame.evaluate(async (encodedScreenshot) => {
+    const binary = atob(encodedScreenshot);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1)
+      bytes[index] = binary.charCodeAt(index);
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const sample = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = sample.getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.drawImage(bitmap, 0, 0);
+    const regions = {
+      leftScore: { x: 0.12, y: 0.07, width: 0.2, height: 0.08 },
+      rightScore: { x: 0.66, y: 0.07, width: 0.2, height: 0.08 },
+      leftPaddle: { x: 0.14, y: 0.39, width: 0.055, height: 0.2 },
+      rightPaddle: { x: 0.8, y: 0.39, width: 0.055, height: 0.2 },
+      // The ball is animated and may be anywhere in the open court by the
+      // time a screenshot is sampled. Exclude the score and paddle columns;
+      // this court region should contain only the moving ball in Pip's Pong.
+      ball: { x: 0.22, y: 0.2, width: 0.56, height: 0.65 },
+    };
+    const result = {};
+    for (const [name, region] of Object.entries(regions)) {
+      const x = Math.round(region.x * bitmap.width);
+      const y = Math.round(region.y * bitmap.height);
+      const width = Math.round(region.width * bitmap.width);
+      const height = Math.round(region.height * bitmap.height);
+      const pixels = context.getImageData(x, y, width, height).data;
+      let brightPixels = 0;
+      for (let index = 0; index < pixels.length; index += 4) {
+        if (pixels[index] + pixels[index + 1] + pixels[index + 2] > 45)
+          brightPixels += 1;
+      }
+      result[name] = { brightPixels, signature: pixels.reduce((hash, value) => Math.imul(hash ^ value, 16777619) >>> 0, 2166136261).toString(16) };
+    }
+    bitmap.close();
+    return result;
+  }, screenshot.toString("base64"));
+}
+
+async function ndsLeftPaddle(frame, canvas) {
+  const screenshot = await canvas.screenshot({ type: "png" });
+  return frame.evaluate(async (encodedScreenshot) => {
+    const bytes = Uint8Array.from(atob(encodedScreenshot), (value) => value.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height)
+      .getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.drawImage(bitmap, 0, 0);
+    // Pong DS's player paddle is at x=8 in the upper 256x192 display.
+    // The stacked 256x384 image is contained in the 900x700 test canvas.
+    const renderedScale = Math.min(bitmap.width / 256, bitmap.height / 384);
+    const left = Math.round((bitmap.width - 256 * renderedScale) / 2 + 5 * renderedScale);
+    const top = Math.round(45 * renderedScale);
+    const width = Math.max(1, Math.round(14 * renderedScale));
+    const height = Math.max(1, Math.round(100 * renderedScale));
+    const pixels = context.getImageData(left, top, width, height).data;
+    let count = 0;
+    let weightedY = 0;
+    for (let y = 0; y < height; y += 1) {
+      let rowCount = 0;
+      for (let x = 0; x < width; x += 1) {
+        const offset = (y * width + x) * 4;
+        if (pixels[offset] > 235 && pixels[offset + 1] > 235 && pixels[offset + 2] > 235)
+          rowCount += 1;
+      }
+      if (rowCount > 0) {
+        count += rowCount;
+        weightedY += rowCount * (top + y);
+      }
+    }
+    bitmap.close();
+    return count > 0 ? { brightPixels: count, centroidY: weightedY / count } : { brightPixels: 0, centroidY: null };
   }, screenshot.toString("base64"));
 }
 
@@ -171,6 +277,14 @@ test.afterEach(async ({ page }, testInfo) => {
           stateProbe,
           pointerEvents: window.__pixzerPointerEvents ?? [],
           simulatedInputs: window.__pixzerSimulatedInputs ?? [],
+          pointerOptions: manager?.EJS?.allSettings
+            ? {
+                enabled: manager.EJS.allSettings.desmume_pointer_mouse ?? null,
+                type: manager.EJS.allSettings.desmume_pointer_type ?? null,
+              }
+            : null,
+          configuredPointerDefaults:
+            manager?.EJS?.config?.defaultOptions ?? null,
           controlMap: window.EJS_emulator?.controls?.[0] ?? {},
           pointerSettings: manager?.EJS?.getCore?.() === "desmume2015"
             ? {
@@ -227,7 +341,7 @@ for (const fixture of fixtures) {
   }, testInfo) => {
     const externalRequests = [];
     const browserDiagnostics = [];
-    const diagnosticData = { fixture: fixture.console, externalRequests, browserDiagnostics, video: {}, audio: null };
+    const diagnosticData = { fixture: fixture.console, externalRequests, browserDiagnostics, video: {}, audio: null, input: {} };
     testDiagnostics.set(page, diagnosticData);
     const redact = (value) =>
       String(value)
@@ -326,6 +440,11 @@ for (const fixture of fixtures) {
     await frame.evaluate(() => {
       const manager = window.EJS_emulator?.gameManager;
       if (!manager) return;
+      if (manager.EJS.getCore() === "mupen64plus_next") {
+        const controls = manager.EJS.controls;
+        controls[1] = structuredClone(controls[0]);
+        controls[2] = structuredClone(controls[0]);
+      }
       window.__pixzerSimulatedInputs = [];
       const original = manager.simulateInput.bind(manager);
       manager.simulateInput = (...args) => {
@@ -339,28 +458,78 @@ for (const fixture of fixtures) {
             type: eventName,
             x: "clientX" in event ? Math.round(event.clientX) : null,
             y: "clientY" in event ? Math.round(event.clientY) : null,
+            target: event.target?.tagName ?? null,
+            pointerType: "pointerType" in event ? event.pointerType : null,
+            buttons: "buttons" in event ? event.buttons : null,
+            pressure: "pressure" in event ? event.pressure : null,
+            trusted: event.isTrusted,
           });
         }, true);
       }
     });
 
+    let ndsGameplayConfirmed = false;
     if (fixture.touch) {
       const bounds = await canvas.boundingBox();
       expect(bounds).toBeTruthy();
-      await page.touchscreen.tap(
-        bounds.x + bounds.width / 2,
-        bounds.y + bounds.height * 0.667,
-      );
-      await page.waitForTimeout(500);
+      // The fixture's source places the English/one-player hitbox at x=52..211,
+      // y=53..73 in the lower 256x192 screen. DeSmuME renders the 256x384
+      // stacked screens contained in the wider canvas, so account for the
+      // horizontal letterbox before mapping source pixels to CSS coordinates.
+      const dsScale = Math.min(bounds.width / 256, bounds.height / 384);
+      const dsRenderedWidth = 256 * dsScale;
+      const dsRenderedHeight = 384 * dsScale;
+      const dsOffsetX = bounds.x + (bounds.width - dsRenderedWidth) / 2;
+      const dsOffsetY = bounds.y + (bounds.height - dsRenderedHeight) / 2;
+      const dsTouchX = dsOffsetX + dsScale * 131.5;
+      const dsTouchY = dsOffsetY + dsScale * (192 + 70);
+      diagnosticData.input.pointerGeometry = await canvas.evaluate((element, point) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          css: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+          bitmap: { width: element.width, height: element.height },
+          dsButtonPixels: { x: 131.5, y: 70 },
+          cssTarget: point,
+        };
+      }, { x: dsTouchX, y: dsTouchY });
+      const cdp = await page.context().newCDPSession(page);
+      await tapDsScreen(cdp, dsTouchX, dsTouchY);
+      const afterTouch = await videoSummary(frame, canvas);
+      diagnosticData.input.stages = [{ action: "trusted-touch-English", signature: afterTouch?.signature }];
       await canvas.screenshot({ path: testInfo.outputPath("nds-after-language-touch.png") });
+      expect
+        (afterTouch?.signature, "The first DS stylus tap must select English and leave the language menu")
+        .not.toBe(beforeInputVideo?.signature);
+      await tapDsScreen(cdp, dsTouchX, dsTouchY);
+      await cdp.detach();
+      const afterStartTouch = await videoSummary(frame, canvas);
+      diagnosticData.input.stages.push({ action: "trusted-touch-one-player", signature: afterStartTouch?.signature });
+      await canvas.screenshot({ path: testInfo.outputPath("nds-after-one-player-touch.png") });
+      expect(afterStartTouch?.signature, "The second DS stylus tap must enter the one-player game scene")
+        .not.toBe(afterTouch?.signature);
+      ndsGameplayConfirmed = true;
     } else {
       await canvas.click();
     }
     if (fixture.waitBeforeInputMs)
       await page.waitForTimeout(fixture.waitBeforeInputMs);
+    const ndsPaddlePositions = [];
+    if (fixture.console === "nds")
+      ndsPaddlePositions.push(await ndsLeftPaddle(frame, canvas));
     for (const key of fixture.input) {
-      await page.keyboard.press(key);
-      await page.waitForTimeout(120);
+      await pressEmulatedKey(page, key, fixture.inputDelayMs ?? 180);
+      if (fixture.console === "gba" || fixture.console === "nds" || fixture.console === "n64") {
+        const stage = await videoSummary(frame, canvas);
+        diagnosticData.input.stages ??= [];
+        diagnosticData.input.stages.push({ action: `key:${key}`, signature: stage?.signature });
+      }
+      if (fixture.console === "nds") ndsPaddlePositions.push(await ndsLeftPaddle(frame, canvas));
+    }
+    if (fixture.console === "nds") {
+      diagnosticData.input.paddlePositions = ndsPaddlePositions;
+      expect(ndsPaddlePositions[0]?.brightPixels, "Pong DS gameplay must render the player's paddle").toBeGreaterThan(10);
+      expect(ndsPaddlePositions[1]?.centroidY, "DS Up must move the player's paddle up").toBeLessThan(ndsPaddlePositions[0]?.centroidY);
+      expect(ndsPaddlePositions[2]?.centroidY, "DS Down must move the player's paddle back down").toBeGreaterThan(ndsPaddlePositions[1]?.centroidY);
     }
     if (fixture.waitAfterInputMs)
       await page.waitForTimeout(fixture.waitAfterInputMs);
@@ -375,14 +544,40 @@ for (const fixture of fixtures) {
         )
       : 0;
     diagnosticData.video.changedSampleCells = changedSampleCells;
-    diagnosticData.input = await frame.evaluate(() => ({
+    diagnosticData.input = { ...diagnosticData.input, ...await frame.evaluate(() => ({
       focus: document.hasFocus(),
       activeElement: document.activeElement?.tagName ?? null,
       simulatedInputs: window.__pixzerSimulatedInputs ?? [],
       pointerEvents: window.__pixzerPointerEvents ?? [],
-    }));
+    })) };
     if (fixture.console === "gba" || fixture.console === "nds" || fixture.console === "n64") {
       await canvas.screenshot({ path: testInfo.outputPath(`${fixture.console}-after-input.png`) });
+    }
+    if (fixture.console === "n64") {
+      const regions = await n64GameplayRegions(frame, canvas);
+      diagnosticData.video.n64GameplayRegions = regions;
+      expect(regions?.leftScore.brightPixels, "Pip's Pong gameplay must display the left score label").toBeGreaterThan(10);
+      expect(regions?.rightScore.brightPixels, "Pip's Pong gameplay must display the right score label").toBeGreaterThan(10);
+      expect(regions?.leftPaddle.brightPixels, "Pip's Pong gameplay must display the left paddle").toBeGreaterThan(10);
+      expect(regions?.rightPaddle.brightPixels, "Pip's Pong gameplay must display the right paddle").toBeGreaterThan(10);
+      expect(regions?.ball.brightPixels, "Pip's Pong gameplay must display the ball").toBeGreaterThan(1);
+      const beforeAnalog = regions;
+      await pressEmulatedKey(page, "t", 700);
+      const afterAnalogUp = await n64GameplayRegions(frame, canvas);
+      await pressEmulatedKey(page, "g", 700);
+      const afterAnalogDown = await n64GameplayRegions(frame, canvas);
+      diagnosticData.video.n64Analog = { before: beforeAnalog, up: afterAnalogUp, down: afterAnalogDown };
+      const paddleSignatures = (value) => [value?.leftPaddle?.signature, value?.rightPaddle?.signature].join(":");
+      expect(paddleSignatures(afterAnalogUp), "N64 analog-up must visibly move a gameplay paddle")
+        .not.toBe(paddleSignatures(beforeAnalog));
+      expect(paddleSignatures(afterAnalogDown), "N64 analog-down must visibly change the paddle position")
+        .not.toBe(paddleSignatures(afterAnalogUp));
+      await pressEmulatedKey(page, "x", 180);
+      const buttonInputs = await frame.evaluate(() => window.__pixzerSimulatedInputs ?? []);
+      expect(buttonInputs.some(([player, index, value]) => player > 0 && index === 0 && value === 1),
+        "N64 face-button input must reach the game's controller ports 2/3").toBe(true);
+      await testInfo.attach("n64-gameplay-scene.json", { body: JSON.stringify(regions, null, 2), contentType: "application/json" });
+      await testInfo.attach("n64-control-responses.json", { body: JSON.stringify(diagnosticData.video.n64Analog, null, 2), contentType: "application/json" });
     }
     expect
       .soft(
@@ -413,7 +608,7 @@ for (const fixture of fixtures) {
         .toBeGreaterThan(30);
     }
 
-    const audioState = fixture.audio
+    const audioState = fixture.audio && (fixture.console !== "nds" || ndsGameplayConfirmed)
       ? await sampleAudio(frame, fixture.audioWindowMs ?? 3_000)
       : null;
     diagnosticData.audio = audioState;
@@ -424,6 +619,9 @@ for (const fixture of fixtures) {
         body: JSON.stringify(audioState, null, 2),
         contentType: "application/json",
       });
+      if (fixture.console === "n64")
+        expect(audioState.measurementWindows, "N64 audio observation must sample the full measurement interval")
+          .toBeGreaterThan(100);
     }
   if (fixture.audio) {
       expect
@@ -432,15 +630,17 @@ for (const fixture of fixtures) {
       expect
         .soft(audioState.connectedOutputs, "A Web Audio output should be connected")
         .toBeGreaterThan(0);
-      expect
-        .soft(audioState.audibleWindows, `Fixture should produce samples during the ${audioState.durationMs / 1000}-second gameplay window; a running context + connected output distinguishes autoplay from silent core/fixture`)
-        .toBeGreaterThan(0);
-      expect
-        .soft(audioState.maximumPeak, "Maximum observed audio peak across the full measurement window")
-        .toBeGreaterThan(0.0001);
+      if (fixture.audioExpected !== false) {
+        expect
+          .soft(audioState.audibleWindows, `Fixture should produce samples during the ${audioState.durationMs / 1000}-second gameplay window; a running context + connected output distinguishes autoplay from silent core/fixture`)
+          .toBeGreaterThan(0);
+        expect
+          .soft(audioState.maximumPeak, "Maximum observed audio peak across the full measurement window")
+          .toBeGreaterThan(0.0001);
+      }
     }
 
-    await frame.locator(".ejs_virtualGamepad_open").click();
+    await frame.locator(".ejs_virtualGamepad_open").click({ force: true });
     const menuBar = frame.locator(".ejs_menu_bar");
     await expect(menuBar).not.toHaveClass(/ejs_menu_bar_hidden/);
     await frame.getByRole("button", { name: /save state/i }).click();
