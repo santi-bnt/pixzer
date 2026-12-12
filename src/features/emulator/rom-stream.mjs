@@ -24,7 +24,7 @@ export async function readExactRomBlob(response, expectedBytes, maximumBytes, on
         return;
       }
       controller.enqueue(chunk);
-      onProgress(Math.min(0.99, received / expectedBytes));
+      onProgress(Math.min(0.99, received / expectedBytes), received);
     },
     flush(controller) {
       if (received !== expectedBytes) controller.error(new Error("rom-load-failed"));

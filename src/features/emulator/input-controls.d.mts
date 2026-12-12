@@ -1,0 +1,13 @@
+export type ConsoleAction = { id: string; label: string; inputIndex: number };
+export function getConsoleActions(consoleId: string): ConsoleAction[];
+export function subscribeControlPreferences(callback: () => void): () => void;
+export function getDefaultKeyboardBindings(consoleId: string): Record<string, string>;
+export function controlPreferenceStorageKey(userId: string, consoleId: string): string;
+export function normalizeKeyboardBindings(consoleId: string, value: unknown): Record<string, string>;
+export function rebindKeyboardAction(consoleId: string, current: unknown, action: string, code: string): { ok: true; bindings: Record<string, string> } | { ok: false; reason: string; conflict?: string; bindings: Record<string, string> };
+export function actionForKeyboardCode(consoleId: string, bindings: unknown, code: string): string | null;
+export function actionInputIndex(consoleId: string, action: string): number | null;
+export function actionLabel(consoleId: string, action: string): string;
+export function displayInputValue(inputIndex: number, pressed: boolean): number;
+export function keyLabel(code: string): string;
+export function isAllowedKeyCode(code: string): boolean;

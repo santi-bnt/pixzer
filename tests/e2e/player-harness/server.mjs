@@ -17,13 +17,15 @@ const fixtures = new Map([
 ]);
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>pixzer emulator E2E harness</title></head>
-<body><main><h1>Isolated player test harness</h1><p id="status" data-state="idle" role="status">Waiting</p><button id="start" type="button">Start fixture</button><button id="restore" type="button">Restore saved state</button><button id="interrupt" type="button">Simulate interrupted fixture download</button><iframe id="player" title="Isolated emulator" referrerpolicy="origin" src="http://127.0.0.1:${process.env.PIXZER_PLAYER_PORT ?? 3001}/player-frame.html" style="width:900px;height:700px;border:0"></iframe></main>
+<body><main style="max-width:900px;margin:auto;padding:12px"><h1>Isolated player test harness</h1><p id="status" data-state="idle" role="status">Waiting</p><button id="start" type="button">Start fixture</button><button id="restore" type="button">Restore saved state</button><button id="interrupt" type="button">Simulate interrupted fixture download</button><iframe id="player" title="Isolated emulator" referrerpolicy="origin" src="http://127.0.0.1:${process.env.PIXZER_PLAYER_PORT ?? 3001}/player-frame.html" style="display:block;width:100%;max-width:900px;height:auto;border:0"></iframe></main>
 <script>
 (() => {
   const params = new URLSearchParams(location.search);
   const consoleId = params.get("console");
   const parentOrigin = location.origin;
   const frame = document.querySelector("#player");
+  const screenRatios = { gb: "10 / 9", gbc: "10 / 9", gba: "3 / 2", nds: "2 / 3", n64: "4 / 3" };
+  if (screenRatios[consoleId]) frame.style.aspectRatio = screenRatios[consoleId];
   const status = document.querySelector("#status");
   const events = [];
   let launchCount = 0;
@@ -73,10 +75,18 @@ const html = `<!doctype html>
     const playerOrigin = new URL(frame.src).origin;
     launchCount += 1;
     window.__playerLaunchCount = launchCount;
-    frame.contentWindow.postMessage({ type: "pixzer-launch", nonce, ...payload }, playerOrigin);
+    frame.contentWindow.postMessage({ type: "pixzer-launch", nonce, diagnosticsEnabled: true, ...payload }, playerOrigin);
     status.dataset.state = "loading";
     status.textContent = "Loading selected fixture";
   }
+  window.__sendVirtualInput = (inputIndex, inputValue) => {
+    const playerOrigin = new URL(frame.src).origin;
+    frame.contentWindow.postMessage({ type: "pixzer-input", nonce, inputIndex, inputValue }, playerOrigin);
+  };
+  window.__sendPlayerCommand = (command) => {
+    const playerOrigin = new URL(frame.src).origin;
+    frame.contentWindow.postMessage({ type: "pixzer-command", nonce, command }, playerOrigin);
+  };
   async function launch(restore) {
     if (!frameReady) {
       launchPending = restore;
@@ -117,6 +127,8 @@ const html = `<!doctype html>
     events.push({
       type: message.type,
       status: message.status,
+      code: message.code,
+      bytes: message.bytes,
       errorCode: message.errorCode,
       nonceMatches: message.nonce === nonce,
     });
@@ -130,6 +142,18 @@ const html = `<!doctype html>
       return;
     }
     if (message.nonce !== nonce) return;
+    if (message.type === "key-input") {
+      const maps = {
+        gb: { ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7, KeyZ: 8, KeyX: 0, ShiftLeft: 2, ShiftRight: 2, Enter: 3 },
+        gbc: { ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7, KeyZ: 8, KeyX: 0, ShiftLeft: 2, ShiftRight: 2, Enter: 3 },
+        gba: { ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7, KeyZ: 8, KeyX: 0, KeyA: 10, KeyS: 11, ShiftLeft: 2, Enter: 3 },
+        nds: { ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7, KeyZ: 8, KeyX: 0, KeyA: 9, KeyS: 1, KeyQ: 10, KeyW: 11, ShiftLeft: 2, Enter: 3 },
+        n64: { ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7, KeyZ: 0, KeyX: 1, KeyQ: 10, KeyE: 11, ShiftLeft: 12, KeyD: 16, KeyA: 17, KeyS: 18, KeyW: 19, KeyT: 19, KeyG: 18, Numpad6: 20, Numpad4: 21, Numpad2: 22, Numpad8: 23, Enter: 3 },
+      };
+      const inputIndex = maps[consoleId]?.[message.code];
+      if (Number.isInteger(inputIndex)) window.__sendVirtualInput(inputIndex, message.pressed ? 1 : 0);
+      return;
+    }
     if (message.type === "status") {
       status.dataset.state = message.status;
       status.textContent = message.status === "ready" ? "Game started" : message.status === "error" ? "Player failed" : "Player loading";

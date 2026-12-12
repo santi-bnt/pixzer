@@ -1,9 +1,16 @@
 export type PlayerFrameMessage =
   | { type: "frame-ready" }
+  | { type: "key-input"; code: string; pressed: boolean }
   | {
       type: "status";
       status: "loading" | "ready" | "error";
       progress?: number;
+      errorCode?: string;
+    }
+  | {
+      type: "diagnostic";
+      code: "core-registry-validated" | "rom-blob-accepted" | "core-runtime-ready" | "runtime-error" | "runtime-rejection";
+      bytes?: number;
       errorCode?: string;
     }
   | { type: "save-state" | "save-battery"; payload: Uint8Array | ArrayBuffer }

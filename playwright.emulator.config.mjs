@@ -6,7 +6,7 @@ const fixtureDirectory =
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  testMatch: "**/*.spec.mjs",
+  testMatch: "**/emulator.spec.mjs",
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
@@ -30,16 +30,16 @@ export default defineConfig({
       env: {
         PIXZER_TEST_ROM_DIR: fixtureDirectory,
         PIXZER_E2E_PARENT_PORT: "3100",
-        PIXZER_PLAYER_PORT: "3001",
+        PIXZER_PLAYER_PORT: "3101",
       },
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
     },
     {
       command: "node player-origin/dev-server.mjs",
-      url: "http://127.0.0.1:3001/player-frame.html",
+      url: "http://127.0.0.1:3101/player-frame.html",
       env: {
-        PIXZER_PLAYER_PORT: "3001",
+        PIXZER_PLAYER_PORT: "3101",
         PIXZER_EMULATOR_ALLOWED_PARENT_ORIGINS: "http://127.0.0.1:3100",
       },
       reuseExistingServer: !process.env.CI,

@@ -42,6 +42,7 @@
       }
       #game {
         position: relative;
+        touch-action: none;
       }
     </style>
   </head>
@@ -60,8 +61,43 @@
         const MAX_SAVE_BYTES = 20 * 1024 * 1024;
         let activeNonce = "";
         let gameStarted = false;
+        let diagnosticsEnabled = false;
         let romUrl = "";
         const saveUrls = [];
+        const validKeyCode = (code) =>
+          typeof code === "string" &&
+          /^(Arrow(Up|Down|Left|Right)|Enter|Shift(Left|Right)|Key[A-Z]|Digit[0-9]|Numpad[0-9])$/.test(code);
+
+        function constrainPixelDisplay(consoleId) {
+          const ratios = { gb: "10 / 9", gbc: "10 / 9", gba: "3 / 2", nds: "2 / 3", n64: "4 / 3" };
+          const ratio = ratios[consoleId];
+          if (!ratio) return;
+          const style = document.createElement("style");
+          style.textContent = `
+            #game .ejs_canvas_parent { display:flex !important; align-items:center !important; justify-content:center !important; }
+            #game canvas.ejs_canvas {
+              display:block !important; width:min(100%, 720px) !important; height:auto !important;
+              max-width:100% !important; max-height:100% !important; aspect-ratio:${ratio} !important;
+              object-fit:contain !important; image-rendering:pixelated !important; touch-action:none !important;
+            }
+            #game .ejs_virtualGamepad_parent { display:none !important; }
+            .ejs_parent .ejs_menu_bar, .ejs_parent .ejs_menu_button, .ejs_parent .ejs_context_menu, .ejs_parent .ejs_virtualGamepad_open { display:none !important; }
+          `;
+          document.head.append(style);
+        }
+
+        document.addEventListener("keydown", (event) => {
+          if (!activeNonce || !validKeyCode(event.code) || event.metaKey || event.ctrlKey || event.altKey) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          send("key-input", { code: event.code, pressed: true });
+        }, true);
+        document.addEventListener("keyup", (event) => {
+          if (!activeNonce || !validKeyCode(event.code) || event.metaKey || event.ctrlKey || event.altKey) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          send("key-input", { code: event.code, pressed: false });
+        }, true);
 
         function send(type, detail = {}) {
           if (!activeNonce || !expectedParentOrigin) return;
@@ -70,6 +106,14 @@
             expectedParentOrigin,
           );
         }
+
+        function sendDiagnostic(code, detail = {}) {
+          if (!diagnosticsEnabled) return;
+          send("diagnostic", { code, ...detail });
+        }
+
+        window.addEventListener("error", () => sendDiagnostic("runtime-error", { errorCode: "emulator-failed" }));
+        window.addEventListener("unhandledrejection", () => sendDiagnostic("runtime-rejection", { errorCode: "emulator-failed" }));
 
         function safeName(value) {
           return typeof value === "string"
@@ -133,6 +177,8 @@
             expectedCore.controlScheme !== message.controlScheme
           )
             throw new Error("core-load-failed");
+          sendDiagnostic("core-registry-validated");
+          constrainPixelDisplay(message.consoleId);
           if (
             !(message.rom instanceof Blob) ||
             message.rom.size <= 0 ||
@@ -141,6 +187,7 @@
             throw new Error("rom-load-failed");
           const title = safeName(message.title);
           romUrl = URL.createObjectURL(message.rom);
+          sendDiagnostic("rom-blob-accepted", { bytes: message.rom.size });
 
           const EJS = window;
           EJS.EJS_player = "#game";
@@ -186,6 +233,7 @@
 
           EJS.EJS_ready = () => {
             if (gameStarted) return;
+            sendDiagnostic("core-runtime-ready");
             statusNode.textContent = `Starting ${title}…`;
             send("status", { status: "loading" });
             if (
@@ -242,6 +290,7 @@
           ) {
             if (activeNonce) return;
             activeNonce = event.data.nonce;
+            diagnosticsEnabled = event.data.diagnosticsEnabled === true;
             try {
               begin({ ...event.data, sourceOrigin: event.origin }).catch(
                 (error) => {
@@ -266,6 +315,28 @@
             return;
           }
           if (event.data.nonce !== activeNonce) return;
+          if (event.data.type === "pixzer-input") {
+            const index = event.data.inputIndex;
+            const value = event.data.inputValue;
+            const manager = window.EJS_emulator?.gameManager;
+            if (
+              manager && Number.isInteger(index) && index >= 0 && index <= 23 &&
+              Number.isInteger(value) && Math.abs(value) <= 32767
+            ) manager.simulateInput(0, index, value);
+            return;
+          }
+          if (event.data.type === "pixzer-command") {
+            const emulator = window.EJS_emulator;
+            const manager = emulator?.gameManager;
+            if (!emulator || !manager) return;
+            if (event.data.command === "pause" && !emulator.paused) emulator.togglePlaying();
+            else if (event.data.command === "resume" && emulator.paused) emulator.togglePlaying();
+            else if (event.data.command === "restart") manager.restart();
+            else if (event.data.command === "save") emulator.elements?.bottomBar?.saveState?.[0]?.click();
+            else if (event.data.command === "load") emulator.elements?.bottomBar?.loadState?.[0]?.click();
+            else if (event.data.command === "settings") emulator.elements?.bottomBar?.settings?.[0]?.click();
+            return;
+          }
           if (
             event.data.type === "pixzer-load-state" &&
             window.EJS_emulator?.gameManager &&

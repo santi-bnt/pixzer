@@ -12,7 +12,17 @@ const fixtures = [
     // selects one player; hold A (Z) while positioning, then release A to serve.
     input: ["Enter", "z", "ArrowRight", "ArrowLeft", "z"],
     inputDelayMs: 700,
+    audio: false,
+    waitBeforeInputMs: 12_000,
+    waitAfterInputMs: 2_000,
+  },
+  {
+    console: "gba",
+    testName: "GBA audio samples are measured independently during gameplay",
+    input: ["Enter", "z", "ArrowRight", "ArrowLeft", "z"],
+    inputDelayMs: 700,
     audio: true,
+    audioOnly: true,
     audioWindowMs: 10_000,
     waitBeforeInputMs: 12_000,
     waitAfterInputMs: 2_000,
@@ -28,9 +38,11 @@ const fixtures = [
   },
   {
     console: "n64",
-    // Pip's Pong reads N64 ports 2 and 3. The E2E maps Start/A/analog input
-    // to those ports after verifying the title-to-game transition.
-    input: ["Enter", "Enter"],
+    // Pip's Pong notes call for analog up/down through menu/game and use the
+    // unusual physical controller ports 2/3. This harness currently sends its
+    // inputs to player index 0, so these events are diagnostic only; gameplay
+    // assertions remain strict until port routing is supported.
+    input: ["t", "g", "Enter", "x"],
     inputDelayMs: 700,
     audio: true,
     // Pip's Pong references describe controls/gameplay but don't establish
@@ -362,7 +374,8 @@ test.afterEach(async ({ page }, testInfo) => {
 });
 
 for (const fixture of fixtures) {
-  test(`${fixture.console.toUpperCase()} boots its pinned core, renders video, accepts input, and restores a save state`, async ({
+  const testName = fixture.testName ?? `${fixture.console.toUpperCase()} boots its pinned core, renders video, accepts input, and restores a save state`;
+  test(testName, async ({
     page,
   }, testInfo) => {
     const externalRequests = [];
@@ -444,7 +457,7 @@ for (const fixture of fixtures) {
       const origin = new URL(request.url()).origin;
       if (
         origin !== "http://127.0.0.1:3100" &&
-        origin !== "http://127.0.0.1:3001"
+        origin !== "http://127.0.0.1:3101"
       )
         externalRequests.push(origin);
     });
@@ -456,25 +469,63 @@ for (const fixture of fixtures) {
       "ready",
     );
     expect(await page.evaluate(() => window.__playerLaunchCount)).toBe(1);
+    const playerEvents = await page.evaluate(() => window.__playerEvents);
+    expect(playerEvents.some((event) => event.type === "frame-ready"))
+      .toBe(true);
+    expect(playerEvents.some((event) => event.code === "core-registry-validated"))
+      .toBe(true);
+    expect(playerEvents.some((event) => event.code === "rom-blob-accepted" && event.bytes > 0))
+      .toBe(true);
+    expect(playerEvents.some((event) => event.code === "core-runtime-ready"))
+      .toBe(true);
 
     const frame = await getPlayerFrame(page);
     const canvas = frame.locator("#game canvas");
     await expect(canvas).toBeVisible();
+    // A real user gesture focuses the EJS canvas and unlocks browser audio.
+    // Make it before the first video sample so autoplay policy is not mistaken
+    // for a rendering/core failure.
+    if (!fixture.touch) await canvas.click();
     await expect
       .poll(async () => (await videoSummary(frame, canvas))?.colors ?? 0, {
         timeout: 20_000,
       })
       .toBeGreaterThan(1);
+    if (fixture.console === "gb") {
+      const originalViewport = page.viewportSize();
+      for (const width of [1440, 390, 375, 320]) {
+        const height = width < 600 ? 844 : 960;
+        await page.setViewportSize({ width, height });
+        await expect.poll(() => frame.evaluate(() => {
+          const canvas = document.querySelector("#game canvas");
+          if (!canvas) return null;
+          const rect = canvas.getBoundingClientRect();
+          const style = getComputedStyle(canvas);
+          return {
+            cssRatio: rect.width / rect.height,
+            pixelRatio: canvas.width / canvas.height,
+            imageRendering: style.imageRendering,
+            objectFit: style.objectFit,
+          };
+        })).toMatchObject({ imageRendering: "pixelated", objectFit: "contain" });
+        const visual = await frame.evaluate(() => {
+          const canvas = document.querySelector("#game canvas");
+          const rect = canvas.getBoundingClientRect();
+          return { width: rect.width, height: rect.height, ratio: rect.width / rect.height };
+        });
+        expect(Math.abs(visual.ratio - 160 / 144), `GB canvas must preserve 160:144 at ${width}px`).toBeLessThan(0.02);
+        expect(visual.width).toBeLessThanOrEqual(width);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `No horizontal overflow at ${width}px`).toBe(true);
+        await page.screenshot({ path: testInfo.outputPath(`gb-responsive-${width}.png`), fullPage: true });
+      }
+      if (originalViewport) await page.setViewportSize(originalViewport);
+    }
     const beforeInputVideo = await videoSummary(frame, canvas);
     diagnosticData.video.before = beforeInputVideo;
+    const gbInputStages = [];
     await frame.evaluate(() => {
       const manager = window.EJS_emulator?.gameManager;
       if (!manager) return;
-      if (manager.EJS.getCore() === "mupen64plus_next") {
-        const controls = manager.EJS.controls;
-        controls[1] = structuredClone(controls[0]);
-        controls[2] = structuredClone(controls[0]);
-      }
       window.__pixzerSimulatedInputs = [];
       const original = manager.simulateInput.bind(manager);
       manager.simulateInput = (...args) => {
@@ -500,19 +551,36 @@ for (const fixture of fixtures) {
 
     let ndsGameplayConfirmed = false;
     if (fixture.touch) {
-      const bounds = await canvas.boundingBox();
-      expect(bounds).toBeTruthy();
+      const iframeBounds = await page.locator("#player").boundingBox();
+      expect(iframeBounds).toBeTruthy();
+      const canvasGeometry = await frame.evaluate(() => {
+        const element = document.querySelector("#game canvas");
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        return {
+          x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+          viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+        };
+      });
+      expect(canvasGeometry).toBeTruthy();
       // The fixture's source places the English/one-player hitbox at x=52..211,
       // y=53..73 in the lower 256x192 screen. DeSmuME renders the 256x384
       // stacked screens contained in the wider canvas, so account for the
       // horizontal letterbox before mapping source pixels to CSS coordinates.
-      const dsScale = Math.min(bounds.width / 256, bounds.height / 384);
+      const dsScale = Math.min(canvasGeometry.width / 256, canvasGeometry.height / 384);
       const dsRenderedWidth = 256 * dsScale;
       const dsRenderedHeight = 384 * dsScale;
-      const dsOffsetX = bounds.x + (bounds.width - dsRenderedWidth) / 2;
-      const dsOffsetY = bounds.y + (bounds.height - dsRenderedHeight) / 2;
-      const dsTouchX = dsOffsetX + dsScale * 131.5;
-      const dsTouchY = dsOffsetY + dsScale * (192 + 70);
+      const localX = canvasGeometry.x + (canvasGeometry.width - dsRenderedWidth) / 2 + dsScale * 131.5;
+      const localY = canvasGeometry.y + (canvasGeometry.height - dsRenderedHeight) / 2 + dsScale * (192 + 70);
+      const dsTouchX = iframeBounds.x + localX * iframeBounds.width / canvasGeometry.viewportWidth;
+      let dsTouchY = iframeBounds.y + localY * iframeBounds.height / canvasGeometry.viewportHeight;
+      const pageScrollBeforeTouch = await page.evaluate(() => window.scrollY);
+      await page.evaluate((targetY) => {
+        const visibleBottom = window.innerHeight - 24;
+        if (targetY > visibleBottom) window.scrollBy(0, targetY - visibleBottom);
+      }, dsTouchY);
+      const pageScrollAfterTouch = await page.evaluate(() => window.scrollY);
+      dsTouchY -= pageScrollAfterTouch - pageScrollBeforeTouch;
       diagnosticData.input.pointerGeometry = await canvas.evaluate((element, point) => {
         const rect = element.getBoundingClientRect();
         return {
@@ -520,6 +588,16 @@ for (const fixture of fixtures) {
           bitmap: { width: element.width, height: element.height },
           dsButtonPixels: { x: 131.5, y: 70 },
           cssTarget: point,
+          hitTarget: document.elementFromPoint(point.localX, point.localY)?.tagName ?? null,
+        };
+      }, { x: dsTouchX, y: dsTouchY, localX, localY });
+      diagnosticData.input.topLevelGeometry = await page.evaluate(({ x, y }) => {
+        const frame = document.querySelector("#player");
+        const rect = frame?.getBoundingClientRect();
+        return {
+          viewport: { width: innerWidth, height: innerHeight, scrollX, scrollY },
+          iframe: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
+          targetElement: document.elementFromPoint(x, y)?.tagName ?? null,
         };
       }, { x: dsTouchX, y: dsTouchY });
       const cdp = await page.context().newCDPSession(page);
@@ -538,8 +616,6 @@ for (const fixture of fixtures) {
       expect(afterStartTouch?.signature, "The second DS stylus tap must enter the one-player game scene")
         .not.toBe(afterTouch?.signature);
       ndsGameplayConfirmed = true;
-    } else {
-      await canvas.click();
     }
     if (fixture.waitBeforeInputMs)
       await page.waitForTimeout(fixture.waitBeforeInputMs);
@@ -548,6 +624,10 @@ for (const fixture of fixtures) {
       ndsPaddlePositions.push(await ndsLeftPaddle(frame, canvas));
     for (const key of fixture.input) {
       await pressEmulatedKey(page, key, fixture.inputDelayMs ?? 180);
+      if (fixture.console === "gb") {
+        const stage = await videoSummary(frame, canvas);
+        gbInputStages.push({ key, signature: stage?.signature, colors: stage?.colors });
+      }
       if (fixture.console === "gba" || fixture.console === "nds" || fixture.console === "n64") {
         const stage = await videoSummary(frame, canvas);
         diagnosticData.input.stages ??= [];
@@ -580,12 +660,55 @@ for (const fixture of fixtures) {
       simulatedInputs: window.__pixzerSimulatedInputs ?? [],
       pointerEvents: window.__pixzerPointerEvents ?? [],
     })) };
+    if (fixture.console === "gb") {
+      expect(
+        diagnosticData.input.simulatedInputs.length,
+        "Held keyboard input must reach the Game Boy core through EmulatorJS",
+      ).toBeGreaterThan(0);
+      await page.evaluate(() => window.__sendVirtualInput(8, 1));
+      await expect.poll(() => frame.evaluate(() => window.__pixzerSimulatedInputs ?? [])
+        .then((calls) => calls.some(([player, index, value]) => player === 0 && index === 8 && value === 1))).toBe(true);
+      await page.evaluate(() => window.__sendVirtualInput(8, 0));
+      const observedInputIndexes = new Set(diagnosticData.input.simulatedInputs
+        .filter(([, , value]) => value === 1)
+        .map(([, index]) => index));
+      expect(observedInputIndexes.has(3), "Enter must map to Game Boy Start").toBe(true);
+      expect(observedInputIndexes.has(7), "ArrowRight must map to Game Boy right").toBe(true);
+      expect(observedInputIndexes.has(4), "ArrowUp must map to Game Boy up").toBe(true);
+      expect(gbInputStages).toHaveLength(3);
+      expect(gbInputStages[1].signature, "Right must change the visible 2048 game state after Start").not.toBe(gbInputStages[0].signature);
+      expect(gbInputStages[2].signature, "Up must change the visible 2048 game state after Right").not.toBe(gbInputStages[1].signature);
+      await canvas.screenshot({ path: testInfo.outputPath("gb-2048-after-start-right-up.png") });
+      await testInfo.attach("gb-keyboard-input.json", {
+        body: JSON.stringify({
+          focus: diagnosticData.input.focus,
+          activeElement: diagnosticData.input.activeElement,
+          simulatedInputs: diagnosticData.input.simulatedInputs,
+          gameFramesAfterEachKey: gbInputStages,
+          beforeInput: beforeInputVideo?.signature,
+          afterInput: afterInputVideo?.signature,
+        }, null, 2),
+        contentType: "application/json",
+      });
+    }
     if (fixture.console === "gba" || fixture.console === "nds" || fixture.console === "n64") {
       await canvas.screenshot({ path: testInfo.outputPath(`${fixture.console}-after-input.png`) });
     }
     if (fixture.console === "n64") {
       const regions = await n64GameplayRegions(frame, canvas);
       diagnosticData.video.n64GameplayRegions = regions;
+      const buttonInputs = diagnosticData.input.simulatedInputs;
+      expect.soft(buttonInputs.some(([player, index, value]) =>
+        (player === 1 || player === 2) && index === 1 && value === 1),
+      "Pip's Pong documents controller ports 2/3; B must be routed to player index 1 or 2").toBe(true);
+      await testInfo.attach("n64-gameplay-region-probe.json", {
+        body: JSON.stringify({
+          inputSequence: fixture.input,
+          observedInputs: diagnosticData.input.simulatedInputs,
+          regionPixels: regions,
+        }, null, 2),
+        contentType: "application/json",
+      });
       expect(regions?.leftScore.brightPixels, "Pip's Pong gameplay must display the left score label").toBeGreaterThan(10);
       expect(regions?.rightScore.brightPixels, "Pip's Pong gameplay must display the right score label").toBeGreaterThan(10);
       expect(regions?.leftPaddle.brightPixels, "Pip's Pong gameplay must display the left paddle").toBeGreaterThan(10);
@@ -602,10 +725,6 @@ for (const fixture of fixtures) {
         .not.toBe(paddleSignatures(beforeAnalog));
       expect(paddleSignatures(afterAnalogDown), "N64 analog-down must visibly change the paddle position")
         .not.toBe(paddleSignatures(afterAnalogUp));
-      await pressEmulatedKey(page, "x", 180);
-      const buttonInputs = await frame.evaluate(() => window.__pixzerSimulatedInputs ?? []);
-      expect(buttonInputs.some(([player, index, value]) => player > 0 && index === 0 && value === 1),
-        "N64 face-button input must reach the game's controller ports 2/3").toBe(true);
       await testInfo.attach("n64-gameplay-scene.json", { body: JSON.stringify(regions, null, 2), contentType: "application/json" });
       await testInfo.attach("n64-control-responses.json", { body: JSON.stringify(diagnosticData.video.n64Analog, null, 2), contentType: "application/json" });
     }
@@ -669,11 +788,9 @@ for (const fixture of fixtures) {
           .toBeGreaterThan(0.0001);
       }
     }
+    if (fixture.audioOnly) return;
 
-    await frame.locator(".ejs_virtualGamepad_open").click({ force: true });
-    const menuBar = frame.locator(".ejs_menu_bar");
-    await expect(menuBar).not.toHaveClass(/ejs_menu_bar_hidden/);
-    await frame.getByRole("button", { name: /save state/i }).click();
+    await page.evaluate(() => window.__sendPlayerCommand("save"));
     try {
       await expect(page.locator("#status")).toHaveAttribute(
         "data-state",
@@ -705,6 +822,21 @@ for (const fixture of fixtures) {
       restoredFrame.locator("#game canvas"),
     );
     expect(restoredVideo?.colors).toBeGreaterThan(1);
+    if (fixture.console === "gb") {
+      expect(
+        restoredVideo?.signature,
+        "Game Boy save-state restore should reproduce the saved gameplay frame",
+      ).toBe(afterInputVideo?.signature);
+      await testInfo.attach("gb-save-restore-proof.json", {
+        body: JSON.stringify({
+          savedFrame: afterInputVideo?.signature,
+          restoredFrame: restoredVideo?.signature,
+          saveBytes: diagnosticData.saveBytes,
+          persistedAcrossReload: true,
+        }, null, 2),
+        contentType: "application/json",
+      });
+    }
     expect(externalRequests).toEqual([]);
   });
 }

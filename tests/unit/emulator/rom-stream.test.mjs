@@ -18,9 +18,14 @@ function responseFromChunks(chunks, options = {}) {
 
 test("collects multi-chunk downloads and reports bounded progress", async () => {
   const progress = [];
-  const blob = await readExactRomBlob(responseFromChunks([[1, 2], [3, 4, 5]]), 5, 10, (value) => progress.push(value));
+  const received = [];
+  const blob = await readExactRomBlob(responseFromChunks([[1, 2], [3, 4, 5]]), 5, 10, (value, bytes) => {
+    progress.push(value);
+    received.push(bytes);
+  });
   assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [1, 2, 3, 4, 5]);
   assert.equal(progress.at(-1), 0.99);
+  assert.deepEqual(received, [2, 5]);
   assert.ok(progress.every((value) => value >= 0 && value <= 0.99));
 });
 

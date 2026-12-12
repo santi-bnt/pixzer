@@ -34,6 +34,30 @@ test("accepts only known player messages with the active nonce", () => {
   );
 });
 
+test("accepts nonce-bound key input from the isolated player frame only", () => {
+  assert.deepEqual(
+    parsePlayerFrameMessage(
+      { type: "key-input", code: "ArrowUp", pressed: true, nonce: "n" },
+      "n",
+    ),
+    { type: "key-input", code: "ArrowUp", pressed: true },
+  );
+  assert.equal(
+    parsePlayerFrameMessage(
+      { type: "key-input", code: "ArrowUp", pressed: true, nonce: "old" },
+      "n",
+    ),
+    null,
+  );
+  assert.equal(
+    parsePlayerFrameMessage(
+      { type: "key-input", code: "authorization", pressed: true, nonce: "n" },
+      "n",
+    ),
+    null,
+  );
+});
+
 test("clamps progress and filters unknown error codes", () => {
   assert.deepEqual(
     parsePlayerFrameMessage(
@@ -55,6 +79,37 @@ test("clamps progress and filters unknown error codes", () => {
       type: "status",
       status: "error",
     },
+  );
+});
+
+test("accepts only bounded, nonce-bound player diagnostics", () => {
+  assert.deepEqual(
+    parsePlayerFrameMessage(
+      { type: "diagnostic", code: "rom-blob-accepted", bytes: 32768, nonce: "n" },
+      "n",
+    ),
+    { type: "diagnostic", code: "rom-blob-accepted", bytes: 32768 },
+  );
+  assert.equal(
+    parsePlayerFrameMessage(
+      { type: "diagnostic", code: "rom-blob-accepted", bytes: 32768, nonce: "stale" },
+      "n",
+    ),
+    null,
+  );
+  assert.equal(
+    parsePlayerFrameMessage(
+      { type: "diagnostic", code: "rom-blob-accepted", bytes: 999_999_999, nonce: "n" },
+      "n",
+    ),
+    null,
+  );
+  assert.equal(
+    parsePlayerFrameMessage(
+      { type: "diagnostic", code: "private-token", nonce: "n" },
+      "n",
+    ),
+    null,
   );
 });
 

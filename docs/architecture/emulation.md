@@ -2,7 +2,7 @@
 
 ## Status
 
-pixzer has a shared **experimental browser player** configured for GB, GBC, GBA, NDS, and N64. The existing DS proof loaded the GPLv3 Pong DS fixture with EmulatorJS 4.2.3 / DeSmuME 2015 and displayed both screens. No real-browser gameplay test has been recorded for GB, GBC, GBA, or N64 in this change, and the DS test did not establish controls, audio, or save recovery. None of the five consoles is currently accepted as supported until the complete matrix below passes. See [`nds-player-preview.md`](./nds-player-preview.md) for the historical DS evidence and limitations.
+pixzer has a shared **experimental browser player** configured for GB, GBC, GBA, NDS, and N64. Isolated Chromium E2E has demonstrated gameplay input and save/reopen for GB, GBC, and NDS; the React Game Boy controls additionally pass real mouse and remapping tests. GBA video/control/save passes, but its separate audio measurement is intermittent. N64 core/render startup works, while Pip's Pong gameplay is blocked by the app's current player-port-0 input routing; the fixture documents controller ports 2/3. The full isolated suite's most recent status is recorded in the [compatibility matrix](./player-compatibility-matrix.md). No authenticated Google Drive path or real iPhone run is claimed here, and none of the five consoles is accepted as fully supported until every applicable gate passes. See [`nds-player-preview.md`](./nds-player-preview.md) for historical DS evidence and limitations.
 
 ## Current feasibility findings
 

@@ -55,6 +55,35 @@ export function parsePlayerFrameMessage(value, nonce) {
   if (value.nonce !== nonce) return null;
 
   if (
+    value.type === "key-input" &&
+    typeof value.code === "string" &&
+    /^[A-Z][a-zA-Z0-9]{1,15}$/.test(value.code) &&
+    typeof value.pressed === "boolean"
+  ) {
+    return { type: "key-input", code: value.code, pressed: value.pressed };
+  }
+
+  if (value.type === "diagnostic") {
+    const allowedCodes = new Set([
+      "core-registry-validated",
+      "rom-blob-accepted",
+      "core-runtime-ready",
+      "runtime-error",
+      "runtime-rejection",
+    ]);
+    if (typeof value.code !== "string" || !allowedCodes.has(value.code)) return null;
+    if (value.bytes !== undefined && (!Number.isSafeInteger(value.bytes) || value.bytes < 0 || value.bytes > PLAYER_MAX_ROM_BYTES)) return null;
+    const bytes = value.bytes;
+    const errorCode = SAFE_ERRORS.has(value.errorCode) ? value.errorCode : undefined;
+    return {
+      type: "diagnostic",
+      code: value.code,
+      ...(bytes === undefined ? {} : { bytes }),
+      ...(errorCode === undefined ? {} : { errorCode }),
+    };
+  }
+
+  if (
     value.type === "status" &&
     ["loading", "ready", "error"].includes(value.status)
   ) {
