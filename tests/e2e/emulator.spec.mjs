@@ -38,10 +38,9 @@ const fixtures = [
   },
   {
     console: "n64",
-    // Pip's Pong notes call for analog up/down through menu/game and use the
-    // unusual physical controller ports 2/3. This harness currently sends its
-    // inputs to player index 0, so these events are diagnostic only; gameplay
-    // assertions remain strict until port routing is supported.
+    // Pip's Pong listens on physical ports 2/3, which EmulatorJS exposes as
+    // zero-based player indexes 1/2. The E2E parent routes this fixture only
+    // to those indexes; other console fixtures remain on player 0.
     input: ["t", "g", "Enter", "x"],
     inputDelayMs: 700,
     audio: true,
@@ -698,9 +697,12 @@ for (const fixture of fixtures) {
       const regions = await n64GameplayRegions(frame, canvas);
       diagnosticData.video.n64GameplayRegions = regions;
       const buttonInputs = diagnosticData.input.simulatedInputs;
-      expect.soft(buttonInputs.some(([player, index, value]) =>
-        (player === 1 || player === 2) && index === 1 && value === 1),
-      "Pip's Pong documents controller ports 2/3; B must be routed to player index 1 or 2").toBe(true);
+      expect(buttonInputs.some(([player, index, value]) =>
+        player === 1 && index === 1 && value === 1),
+      "Pip's Pong B must reach physical port 2 (player index 1)").toBe(true);
+      expect(buttonInputs.some(([player, index, value]) =>
+        player === 2 && index === 1 && value === 1),
+      "Pip's Pong B must also reach physical port 3 (player index 2)").toBe(true);
       await testInfo.attach("n64-gameplay-region-probe.json", {
         body: JSON.stringify({
           inputSequence: fixture.input,

@@ -79,9 +79,9 @@ const html = `<!doctype html>
     status.dataset.state = "loading";
     status.textContent = "Loading selected fixture";
   }
-  window.__sendVirtualInput = (inputIndex, inputValue) => {
+  window.__sendVirtualInput = (inputIndex, inputValue, playerIndexes = [0]) => {
     const playerOrigin = new URL(frame.src).origin;
-    frame.contentWindow.postMessage({ type: "pixzer-input", nonce, inputIndex, inputValue }, playerOrigin);
+    frame.contentWindow.postMessage({ type: "pixzer-input", nonce, inputIndex, inputValue, playerIndexes }, playerOrigin);
   };
   window.__sendPlayerCommand = (command) => {
     const playerOrigin = new URL(frame.src).origin;
@@ -151,7 +151,10 @@ const html = `<!doctype html>
         n64: { ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7, KeyZ: 0, KeyX: 1, KeyQ: 10, KeyE: 11, ShiftLeft: 12, KeyD: 16, KeyA: 17, KeyS: 18, KeyW: 19, KeyT: 19, KeyG: 18, Numpad6: 20, Numpad4: 21, Numpad2: 22, Numpad8: 23, Enter: 3 },
       };
       const inputIndex = maps[consoleId]?.[message.code];
-      if (Number.isInteger(inputIndex)) window.__sendVirtualInput(inputIndex, message.pressed ? 1 : 0);
+      if (Number.isInteger(inputIndex)) {
+        const playerIndexes = consoleId === "n64" ? [1, 2] : [0];
+        window.__sendVirtualInput(inputIndex, message.pressed ? 1 : 0, playerIndexes);
+      }
       return;
     }
     if (message.type === "status") {

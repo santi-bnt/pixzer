@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getConsoleActions, getDefaultKeyboardBindings, normalizeKeyboardBindings, rebindKeyboardAction, displayInputValue, controlPreferenceStorageKey, actionForKeyboardCode, actionInputIndex } from "../../../src/features/emulator/input-controls.mjs";
+import { getConsoleActions, getDefaultKeyboardBindings, normalizeKeyboardBindings, rebindKeyboardAction, displayInputValue, controlPreferenceStorageKey, controllerPlayerStorageKey, playerViewStorageKey, normalizePlayerView, normalizeControllerPlayerIndexes, actionForKeyboardCode, actionInputIndex } from "../../../src/features/emulator/input-controls.mjs";
 
 test("per-console bindings use EmulatorJS 4.2.3 action indexes and requested GB defaults", () => {
   const gb = getConsoleActions("gb");
@@ -33,6 +33,28 @@ test("control preferences are partitioned by authenticated user and console", ()
   assert.notEqual(controlPreferenceStorageKey("user-a", "gb"), controlPreferenceStorageKey("user-b", "gb"));
   assert.notEqual(controlPreferenceStorageKey("user-a", "gb"), controlPreferenceStorageKey("user-a", "gba"));
   assert.throws(() => controlPreferenceStorageKey("", "gb"), /invalid-control-preference-scope/);
+});
+
+test("N64 controller-port preferences are per user and game and default safely to player 1", () => {
+  assert.notEqual(controllerPlayerStorageKey("user-a", "pips-pong"), controllerPlayerStorageKey("user-b", "pips-pong"));
+  assert.notEqual(controllerPlayerStorageKey("user-a", "pips-pong"), controllerPlayerStorageKey("user-a", "another-n64-game"));
+  assert.throws(() => controllerPlayerStorageKey("", "pips-pong"), /invalid-controller-player-scope/);
+  assert.deepEqual(normalizeControllerPlayerIndexes(null), [0]);
+  assert.deepEqual(normalizeControllerPlayerIndexes([1, 2]), [1, 2]);
+  assert.deepEqual(normalizeControllerPlayerIndexes([1, 1, 2, 9, -1, "2"]), [1, 2]);
+  assert.deepEqual(normalizeControllerPlayerIndexes([9, -1]), [0]);
+});
+
+test("display mode preference is isolated by account and console and defaults safely to full interface", () => {
+  assert.notEqual(playerViewStorageKey("user-a", "gb"), playerViewStorageKey("user-b", "gb"));
+  assert.notEqual(playerViewStorageKey("user-a", "gb"), playerViewStorageKey("user-a", "gbc"));
+  assert.notEqual(playerViewStorageKey("user-a", "gba"), playerViewStorageKey("user-a", "nds"));
+  assert.notEqual(playerViewStorageKey("user-a", "nds"), playerViewStorageKey("user-a", "n64"));
+  assert.throws(() => playerViewStorageKey("", "gb"), /invalid-player-view-scope/);
+  assert.throws(() => playerViewStorageKey("user-a", "unknown"), /invalid-player-view-scope/);
+  assert.equal(normalizePlayerView(null), "full");
+  assert.equal(normalizePlayerView("unexpected"), "full");
+  assert.equal(normalizePlayerView("solo"), "solo");
 });
 
 test("stored bindings are constrained to known unique actions and values", () => {

@@ -50,8 +50,11 @@ export default async function PlayerPage({
   }
 
   return (
-    <AppShell active="My library">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <AppShell
+      active="My library"
+      playerViewScope={{ userId: user.id, consoleId: game.console }}
+    >
+      <div className="player-page-chrome mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <a href="/library" className="text-xs text-muted">
             ← My Library
@@ -71,7 +74,7 @@ export default async function PlayerPage({
         fileName={game.fileName}
         sizeBytes={game.sizeBytes}
       />
-      <div className="mt-6">
+      <div className="player-page-chrome mt-6">
         <Notice
           title="Browser player preview · local saves only"
           body="The game starts after an authenticated, integrity-checked Drive download. Save states and battery saves stay in this account's local device partition; pixzer does not upload or sync them. Do not close the tab while a save is being written."

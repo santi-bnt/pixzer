@@ -69,6 +69,28 @@ export function controlPreferenceStorageKey(userId, consoleId) {
   return `pixzer:player-controls:${userId}:${consoleId}`;
 }
 
+export function controllerPlayerStorageKey(userId, gameId) {
+  if (typeof userId !== "string" || userId.length === 0 || typeof gameId !== "string" || gameId.length === 0)
+    throw new TypeError("invalid-controller-player-scope");
+  return `pixzer:controller-players:${userId}:${gameId}`;
+}
+
+export function playerViewStorageKey(userId, consoleId) {
+  if (typeof userId !== "string" || userId.length === 0 || !Object.hasOwn(DEFINITIONS, consoleId))
+    throw new TypeError("invalid-player-view-scope");
+  return `pixzer:player-view:${userId}:${consoleId}`;
+}
+
+export function normalizePlayerView(value) {
+  return value === "solo" ? "solo" : "full";
+}
+
+export function normalizeControllerPlayerIndexes(value) {
+  if (!Array.isArray(value)) return [0];
+  const indexes = [...new Set(value.filter((index) => Number.isInteger(index) && index >= 0 && index <= 3))];
+  return indexes.length > 0 ? indexes : [0];
+}
+
 export function normalizeKeyboardBindings(consoleId, value) {
   const defaults = getDefaultKeyboardBindings(consoleId);
   if (!value || typeof value !== "object" || Array.isArray(value)) return defaults;

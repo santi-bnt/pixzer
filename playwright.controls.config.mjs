@@ -6,7 +6,7 @@ const fixtureDirectory =
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  testMatch: "**/player-controls.spec.mjs",
+  testMatch: ["**/player-controls.spec.mjs", "**/n64-player-routing.spec.mjs", "**/player-view.spec.mjs"],
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,

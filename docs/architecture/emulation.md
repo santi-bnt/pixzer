@@ -2,7 +2,7 @@
 
 ## Status
 
-pixzer has a shared **experimental browser player** configured for GB, GBC, GBA, NDS, and N64. Isolated Chromium E2E has demonstrated gameplay input and save/reopen for GB, GBC, and NDS; the React Game Boy controls additionally pass real mouse and remapping tests. GBA video/control/save passes, but its separate audio measurement is intermittent. N64 core/render startup works, while Pip's Pong gameplay is blocked by the app's current player-port-0 input routing; the fixture documents controller ports 2/3. The full isolated suite's most recent status is recorded in the [compatibility matrix](./player-compatibility-matrix.md). No authenticated Google Drive path or real iPhone run is claimed here, and none of the five consoles is accepted as fully supported until every applicable gate passes. See [`nds-player-preview.md`](./nds-player-preview.md) for historical DS evidence and limitations.
+pixzer has a shared **experimental browser player** configured for GB, GBC, GBA, NDS, and N64. The latest isolated Chromium E2E passed 7/7, including game startup, input, saves, the GBA audio probe, the NDS touch flow, N64, and transfer/memory failure handling. Earlier runs had an intermittent zero-sample GBA audio result and an NDS stylus-selection failure, so those paths need repeated stable runs before they are considered reliable. The React controls/view suite passes local fixtures, mouse/keyboard remapping, and view switching. N64 routes Pip's Pong to player indexes 1/2 (physical ports 2/3) while normal games default to Player 1; menu transition and analog paddle movement passed. The user reports a successful authenticated Edge session with the existing GB 2048 entry, controls, save and restore; the report is not independently instrumented. No real iPhone run is claimed, and none of the five consoles is accepted as fully supported until every applicable gate passes. See [`nds-player-preview.md`](./nds-player-preview.md) for historical DS evidence and limitations.
 
 ## Current feasibility findings
 
@@ -15,6 +15,24 @@ The official EmulatorJS system pages list these cores:
 | GBA    | mGBA                   | Self-hosted 4.2.3 normal + legacy assets; `gba` controls                                                                | Homebrew game launch, video/audio, controls, save/reopen, browser/device results                      |
 | NDS    | DeSmuME 2015           | Existing self-hosted assets and DS control scheme; prior browser evidence is only title/language screen + both displays | Playable match/gameplay, touch/input, audio, save/reopen, authenticated Drive route, browsers/devices |
 | N64    | Mupen64Plus-Next       | Self-hosted 4.2.3 normal + legacy assets; N64 control scheme includes analog/C controls in EmulatorJS UI                | Licensed homebrew launch, video/audio, analog/C controls, save/reopen, browser/device results         |
+
+## Player display presets
+
+The running player offers **Solo juego** and **Interfaz completa**. The choice
+is stored locally under the active account and console, so GB/GBC, GBA, NDS,
+and N64 can each remember a different view. This preference does not enter the
+save identity or change game/save bytes. Both modes retain the same iframe and
+running core; switching only changes the React shell and control visibility.
+Solo juego keeps a compact display/menu strip, a menu for library/save/load,
+fullscreen and control configuration, and an explicit touch-controls toggle
+on narrow screens. Keyboard and physical-controller routing remain enabled.
+Interfaz completa shows a console-inspired shell and virtual controls, with
+keyboard labels from the same persisted remap profile. The view E2E checks
+exercise local fixtures and assert the iframe/core instance remains, no ROM
+download repeats during a view change, responsive screen proportions hold at
+320/375/390/1440 CSS pixels, and the selected view persists after reload.
+These Chromium layout checks are not physical iPhone, Safari, PWA, or gamepad
+validation.
 
 These configured cores are not proof of compatibility. All launch routes remain marked experimental in the UI. Core and browser performance varies by device. The app downloads the game through its authenticated API, validates the stream, computes SHA-256, then passes a Blob only to the dedicated cross-origin player frame. Saves use the existing per-account IndexedDB repository and a slot identifier containing console, core, version, and ROM checksum. No cloud save sync is implemented.
 

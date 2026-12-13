@@ -318,11 +318,21 @@
           if (event.data.type === "pixzer-input") {
             const index = event.data.inputIndex;
             const value = event.data.inputValue;
+            const requestedPlayers = event.data.playerIndexes;
+            const players = requestedPlayers === undefined
+              ? [0]
+              : Array.isArray(requestedPlayers) && requestedPlayers.length > 0 && requestedPlayers.length <= 4 &&
+                requestedPlayers.every((player) => Number.isInteger(player) && player >= 0 && player <= 3)
+                ? [...new Set(requestedPlayers)]
+                : null;
             const manager = window.EJS_emulator?.gameManager;
             if (
+              players &&
               manager && Number.isInteger(index) && index >= 0 && index <= 23 &&
               Number.isInteger(value) && Math.abs(value) <= 32767
-            ) manager.simulateInput(0, index, value);
+            ) {
+              for (const player of players) manager.simulateInput(player, index, value);
+            }
             return;
           }
           if (event.data.type === "pixzer-command") {

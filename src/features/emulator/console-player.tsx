@@ -21,12 +21,16 @@ import {
   actionForKeyboardCode,
   actionInputIndex,
   controlPreferenceStorageKey,
+  controllerPlayerStorageKey,
   displayInputValue,
   getConsoleActions,
   getDefaultKeyboardBindings,
   isAllowedKeyCode,
   keyLabel,
+  normalizeControllerPlayerIndexes,
   normalizeKeyboardBindings,
+  normalizePlayerView,
+  playerViewStorageKey,
   rebindKeyboardAction,
   subscribeControlPreferences,
 } from "@/features/emulator/input-controls.mjs";
@@ -308,18 +312,36 @@ export function ConsolePlayer({
   const [saveBusy, setSaveBusy] = useState(false);
   const [storageOk, setStorageOk] = useState(true);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [soloMenuOpen, setSoloMenuOpen] = useState(false);
+  const [soloTouchControlsOpen, setSoloTouchControlsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [keyCaptureAction, setKeyCaptureAction] = useState<string | null>(null);
   const [keyConflict, setKeyConflict] = useState<string | null>(null);
   const keyStorageKey = controlPreferenceStorageKey(userId, consoleId);
+  const controllerPlayerKey = controllerPlayerStorageKey(userId, gameId);
+  const playerViewKey = playerViewStorageKey(userId, consoleId);
   const storedBindings = useSyncExternalStore(
     subscribeControlPreferences,
     () => readControlPreference(keyStorageKey),
     () => "",
   );
+  const storedControllerPlayers = useSyncExternalStore(
+    subscribeControlPreferences,
+    () => readControlPreference(controllerPlayerKey),
+    () => "",
+  );
+  const storedPlayerView = useSyncExternalStore(
+    subscribeControlPreferences,
+    () => readControlPreference(playerViewKey),
+    () => "",
+  );
+  const playerView = normalizePlayerView(storedPlayerView || "full");
   let storedBindingValue: unknown = null;
   try { storedBindingValue = storedBindings ? JSON.parse(storedBindings) : null; } catch { storedBindingValue = null; }
   const keyboardBindings = normalizeKeyboardBindings(consoleId, storedBindingValue);
+  let storedControllerPlayerValue: unknown = null;
+  try { storedControllerPlayerValue = storedControllerPlayers ? JSON.parse(storedControllerPlayers) : null; } catch { storedControllerPlayerValue = null; }
+  const controllerPlayerIndexes = normalizeControllerPlayerIndexes(storedControllerPlayerValue);
   const keyboardBindingsRef = useRef(keyboardBindings);
   const pressedKeysRef = useRef(new Set<string>());
   const [paused, setPaused] = useState(false);
@@ -372,8 +394,32 @@ export function ConsolePlayer({
 
   const sendInput = useCallback((inputIndex: number, inputValue: number) => {
     if (phaseRef.current !== "ready" || !Number.isInteger(inputValue)) return;
-    postToFrame({ type: "pixzer-input", inputIndex, inputValue });
-  }, [postToFrame]);
+    postToFrame({
+      type: "pixzer-input",
+      inputIndex,
+      inputValue,
+      playerIndexes: consoleId === "n64" ? controllerPlayerIndexes : [0],
+    });
+  }, [consoleId, controllerPlayerIndexes, postToFrame]);
+
+  const updateControllerPlayer = useCallback((playerIndex: number, checked: boolean) => {
+    const next = normalizeControllerPlayerIndexes(
+      checked
+        ? [...controllerPlayerIndexes, playerIndex]
+        : controllerPlayerIndexes.filter((index) => index !== playerIndex),
+    );
+    if (!checked && controllerPlayerIndexes.length === 1) {
+      setKeyConflict("At least one N64 controller port must remain selected.");
+      return;
+    }
+    try {
+      window.localStorage.setItem(controllerPlayerKey, JSON.stringify(next));
+      window.dispatchEvent(new Event("pixzer-control-preferences"));
+      setKeyConflict(null);
+    } catch {
+      setKeyConflict("This browser could not save the controller port preference locally.");
+    }
+  }, [controllerPlayerIndexes, controllerPlayerKey]);
 
   const sendAction = useCallback((action: string, pressed: boolean) => {
     const inputIndex = actionInputIndex(consoleId, action);
@@ -836,7 +882,7 @@ export function ConsolePlayer({
         recordDiagnostic("verified-rom-cached", { receivedBytes: rom.size, sizeVerified: true, sha256Computed: true });
         if (initialState || initialBattery)
           setNotice("A compatible save from this device is ready to restore.");
-        else
+        else if (playerView !== "solo")
           setNotice(
             "Verified game cached on this device. ROM bytes remain in this browser and are not sent to a third-party emulator service.",
           );
@@ -938,13 +984,43 @@ export function ConsolePlayer({
     nds: "2 / 3",
     n64: "4 / 3",
   };
+  // Keep the setup/progress surface available until a core is actually ready.
+  // The stored preference is applied again after a reload reaches ready.
+  const soloView = playerView === "solo" && phase === "ready";
+  const isHandheld = consoleId === "gb" || consoleId === "gbc";
+  const deviceName: Record<ConsoleId, string> = {
+    gb: "GAME BOY",
+    gbc: "GAME BOY COLOR",
+    gba: "GAME BOY ADVANCE",
+    nds: "NINTENDO DS",
+    n64: "NINTENDO 64 CONTROLLER",
+  };
+  function setDisplayMode(mode: "solo" | "full") {
+    if (mode !== playerView) {
+      for (const code of pressedKeysRef.current) {
+        const action = actionForKeyboardCode(consoleId, keyboardBindingsRef.current, code);
+        if (action) sendAction(action, false);
+      }
+      pressedKeysRef.current.clear();
+      for (const action of controlActions) sendAction(action.id, false);
+      if (consoleId === "n64") for (const index of [16, 17, 18, 19, 20, 21, 22, 23]) sendInput(index, 0);
+    }
+    try {
+      window.localStorage.setItem(playerViewKey, mode);
+      window.dispatchEvent(new Event("pixzer-control-preferences"));
+    } catch {
+      setNotice("This browser could not save the display preference. The current view remains active.");
+    }
+    if (mode === "solo" && notice?.startsWith("Verified game cached on this device.")) setNotice(null);
+    setSoloMenuOpen(false);
+  }
   return (
     <section
       className="space-y-4"
       aria-labelledby="console-player-heading"
       data-player-hydrated={clientReady ? "true" : "false"}
     >
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      {!soloView && <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-[.2em] text-accent">
             {coreConfig.systemName} · browser preview
@@ -979,9 +1055,9 @@ export function ConsolePlayer({
             </button>
           )}
         </div>
-      </div>
+      </div>}
 
-      <div className="rounded-2xl border border-token bg-surface-soft p-4">
+      {!soloView && <div className="rounded-2xl border border-token bg-surface-soft p-4">
         <p className="text-sm font-medium">Emulator core</p>
         <p className="mt-2 text-xs text-muted">
           Pinned {coreConfig.displayName} core · experimental and not yet
@@ -1045,11 +1121,31 @@ export function ConsolePlayer({
             configured.
           </p>
         )}
-      </div>
+      </div>}
 
       {(phase === "launching" || phase === "loading" || phase === "ready") && (
-        <div className={isFullscreen ? "h-full w-full overflow-y-auto bg-black p-3" : "mx-auto w-full max-w-5xl"} ref={containerRef}>
-          {phase === "ready" && <div className="mb-2 flex flex-wrap gap-2" aria-label="Game actions">
+        <div data-player-view={playerView} className={`${isFullscreen ? "h-full w-full overflow-y-auto bg-black p-3" : "mx-auto w-full"} ${soloView ? "max-w-6xl" : isHandheld ? "max-w-xl" : consoleId === "gba" ? "max-w-5xl" : consoleId === "nds" ? "max-w-2xl" : "max-w-6xl"}`} ref={containerRef}>
+          {phase === "ready" && <div className={`mb-2 flex flex-wrap items-center justify-between gap-2 ${soloView ? "rounded-xl border border-token bg-surface px-2 py-1.5" : ""}`}>
+            <fieldset aria-label="Display mode" className="flex items-center gap-1 rounded-xl border border-token bg-surface p-1">
+              <legend className="sr-only">Display mode</legend>
+              <button aria-pressed={soloView} className={`min-h-9 rounded-lg px-3 text-sm ${soloView ? "bg-accent font-semibold text-[var(--accent-contrast)]" : "text-muted"}`} onClick={() => setDisplayMode("solo")} type="button">Solo juego</button>
+              <button aria-pressed={!soloView} className={`min-h-9 rounded-lg px-3 text-sm ${!soloView ? "bg-accent font-semibold text-[var(--accent-contrast)]" : "text-muted"}`} onClick={() => setDisplayMode("full")} type="button">Interfaz completa</button>
+            </fieldset>
+            {soloView && <div className="flex items-center gap-2">
+              <button aria-expanded={soloMenuOpen} className="min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => setSoloMenuOpen((open) => !open)} type="button">{soloMenuOpen ? "Ocultar menú" : "Menú del juego"}</button>
+              <button aria-expanded={soloTouchControlsOpen} className="min-h-9 rounded-lg border border-token px-3 text-xs sm:hidden" onClick={() => setSoloTouchControlsOpen((open) => !open)} type="button">{soloTouchControlsOpen ? "Ocultar controles táctiles" : "Controles táctiles"}</button>
+            </div>}
+          </div>}
+          {phase === "ready" && soloView && soloMenuOpen && <nav aria-label="Game menu" className="mb-2 flex flex-wrap gap-2 rounded-xl border border-token bg-surface p-2">
+            <a className="inline-flex min-h-10 items-center rounded-lg border border-token px-3 text-sm" href="/library">My Library</a>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={stopGame} type="button">Stop player</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("save")} type="button">Save state</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("load")} type="button">Load state</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => void toggleFullscreen()} type="button">{isFullscreen ? "Exit fullscreen" : "Fullscreen"}</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => { setControlsOpen((open) => !open); sendCommand("settings"); }} type="button">Configure controls</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => setDisplayMode("full")} type="button">Interfaz completa</button>
+          </nav>}
+          {phase === "ready" && !soloView && <div className="mb-2 flex flex-wrap gap-2" aria-label="Game actions">
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => { const next = !paused; sendCommand(next ? "pause" : "resume"); setPaused(next); }} type="button">{paused ? "Resume" : "Pause"}</button>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("save")} type="button">Save state</button>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("load")} type="button">Load state</button>
@@ -1066,26 +1162,49 @@ export function ConsolePlayer({
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {controlActions.map((action) => <button aria-pressed={keyCaptureAction === action.id} className={`flex min-h-11 items-center justify-between gap-2 rounded-lg border px-3 text-left text-sm ${keyCaptureAction === action.id ? "border-accent" : "border-token"}`} key={action.id} onClick={() => { setKeyConflict(null); setKeyCaptureAction(action.id); }} type="button"><span>{action.label}</span><kbd className="rounded border border-token bg-surface px-2 py-1 text-xs">{keyCaptureAction === action.id ? "Press key…" : keyLabel(keyboardBindings[action.id] ?? "")}</kbd></button>)}
             </div>
+            {consoleId === "n64" && <fieldset className="mt-4 rounded-xl border border-token p-3">
+              <legend className="px-1 text-sm font-medium">N64 controller ports</legend>
+              <p className="mb-2 text-xs text-muted">Controls are sent only to the selected player ports. Player 1 is the default for normal games. This preference is saved on this device for this game.</p>
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                {[0, 1, 2, 3].map((index) => <label className="inline-flex min-h-9 items-center gap-2 text-sm" key={index}>
+                  <input
+                    checked={controllerPlayerIndexes.includes(index)}
+                    onChange={(event) => updateControllerPlayer(index, event.currentTarget.checked)}
+                    type="checkbox"
+                  />
+                  Player {index + 1} (port {index + 1})
+                </label>)}
+              </div>
+            </fieldset>}
             {keyConflict && <p className="mt-2 text-sm text-accent" role="alert">{keyConflict}</p>}
             <button className="mt-3 min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => sendCommand("settings")} type="button">Open EmulatorJS gamepad settings</button>
           </section>}
-          <div className="overflow-hidden rounded-[2rem] border border-token bg-[#d6d7d1] p-3 shadow-xl dark:bg-[#252525] sm:p-5">
-            <div className="rounded-[1.5rem] border border-black/30 bg-black p-2 shadow-inner sm:p-3">
+          <div data-console-shell={soloView ? "solo" : consoleId} className={`overflow-hidden ${soloView ? "rounded-lg border-0 bg-transparent p-0 shadow-none" : isHandheld ? consoleId === "gbc" ? "rounded-[2.8rem] border border-[#49496c] bg-[#777b99] px-4 pb-5 pt-5 shadow-[0_22px_55px_-24px_rgba(0,0,0,.65)] dark:border-[#77728f] dark:bg-[#464459] sm:px-8 sm:pb-8" : "rounded-[2.8rem] border border-black/25 bg-[#d3d4ce] px-4 pb-5 pt-5 shadow-[0_22px_55px_-24px_rgba(0,0,0,.65)] dark:bg-[#292929] sm:px-8 sm:pb-8" : consoleId === "gba" ? "rounded-[2.5rem] border border-black/20 bg-[#4b5666] p-4 shadow-[0_22px_55px_-24px_rgba(0,0,0,.7)] sm:p-7" : consoleId === "n64" ? "rounded-[2rem] border border-[#161616] bg-[#242424] p-3 shadow-xl sm:p-5" : "rounded-[2rem] border border-token bg-surface-soft p-3 shadow-xl sm:p-5"}`}>
+            {!soloView && <div aria-hidden="true" className={`mb-3 flex items-center justify-between px-2 text-[10px] font-semibold tracking-[.24em] ${consoleId === "n64" ? "text-white/75" : "text-[#42443f] dark:text-[#d8d8d2]"}`}><span>PIXZER</span><span>{deviceName[consoleId]}</span></div>}
+            <div data-console-screen={consoleId} className={`${soloView ? "" : isHandheld ? "mx-auto max-w-[22rem] rounded-[1.2rem] border-[8px] border-[#43453f] bg-black p-1.5 shadow-inner sm:border-[10px]" : consoleId === "gba" ? "mx-auto max-w-[44rem] rounded-[1.2rem] border-[8px] border-[#252b35] bg-black p-1.5 shadow-inner sm:border-[10px]" : consoleId === "nds" ? "mx-auto max-w-[34rem] rounded-[1rem] border-[7px] border-[#343434] bg-black p-1 shadow-inner sm:border-[9px]" : "mx-auto max-w-[58rem] rounded-xl border border-white/10 bg-black p-2 shadow-2xl sm:p-4"}`}>
               <iframe
                 allow="autoplay; fullscreen; gamepad; screen-wake-lock"
                 allowFullScreen
-                className="block h-auto max-h-[min(72vh,760px)] w-full border-0 bg-black"
+                className="mx-auto block h-auto w-full border-0 bg-black"
                 key={frameNonce}
                 onLoad={onFrameLoad}
                 ref={frameRef}
                 referrerPolicy="origin"
                 sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"
                 src={`${playerOrigin}/player-frame.html`}
-                style={{ aspectRatio: displayRatio[consoleId] }}
+                style={{
+                  aspectRatio: displayRatio[consoleId],
+                  imageRendering: "pixelated",
+                  maxWidth: consoleId === "nds"
+                    ? `min(100%, ${soloView ? "54.67vh" : "44vh"})`
+                    : consoleId === "n64"
+                      ? `min(100%, ${soloView ? "109vh" : "88vh"})`
+                      : undefined,
+                }}
                 title={`${coreConfig.systemName} game ${title}`}
               />
             </div>
-            {phase === "ready" && <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#c6c8c1] p-3 dark:bg-[#181818] sm:p-5">
+            {phase === "ready" && <div className={`${soloView ? soloTouchControlsOpen ? "flex sm:hidden" : "hidden" : "flex"} mt-4 flex-wrap items-center justify-between gap-4 rounded-2xl border border-black/10 bg-[#c6c8c1] p-3 dark:border-white/10 dark:bg-[#181818] sm:p-5 ${consoleId === "n64" ? "mx-auto max-w-4xl rounded-[2.4rem] bg-[#e6e4dc] dark:bg-[#333]" : ""}`}>
               <DPad bindings={keyboardBindings} onInput={sendAction} />
               <div className="order-3 flex min-w-full flex-1 justify-center gap-3 sm:order-2 sm:min-w-0">
                 {controlActions.filter((action) => ["select", "start"].includes(action.id)).map((action) => <ControlButton action={action} binding={keyboardBindings[action.id]} key={action.id} onInput={sendAction} small />)}
@@ -1093,19 +1212,21 @@ export function ConsolePlayer({
               <div className="order-2 flex flex-wrap items-center justify-center gap-3 sm:order-3">
                 {controlActions.filter((action) => ["a", "b", "x", "y", "l", "r", "z"].includes(action.id)).map((action) => <ControlButton action={action} binding={keyboardBindings[action.id]} key={action.id} onInput={sendAction} />)}
               </div>
-              {consoleId === "n64" && <><N64CButtons actions={controlActions} bindings={keyboardBindings} onInput={sendAction} /><AnalogStick bindings={keyboardBindings} onInput={sendInput} /></>}
+              {consoleId === "n64" && <><AnalogStick bindings={keyboardBindings} onInput={sendInput} /><N64CButtons actions={controlActions} bindings={keyboardBindings} onInput={sendAction} /></>}
             </div>}
-            {phase === "ready" && <p className="mt-2 text-center text-xs text-muted sm:hidden">Touch controls · hold buttons for continuous input</p>}
+            {phase === "ready" && !soloView && <p className="mt-3 text-center text-xs text-muted">{deviceName[consoleId]} · hold controls for continuous input</p>}
+            {phase === "ready" && soloView && <p className="sr-only" aria-live="polite">Solo game view. Keyboard and physical controller inputs remain enabled.</p>}
           </div>
+          {phase === "ready" && soloView && notice && <p className="mt-2 text-center text-xs text-muted" role="status">{saveBusy ? "Saving locally… " : ""}{notice}</p>}
         </div>
       )}
-      <p className="text-xs leading-5 text-subtle">
+      {!soloView && <p className="text-xs leading-5 text-subtle">
         ROM bytes load through pixzer&apos;s authenticated, integrity-checked
         download route and are passed only to this cross-origin browser frame.
         Emulator assets are served from pixzer&apos;s separate player origin.
         Saves remain in this device&apos;s account partition and are separated
         by game checksum, core, version, and save type.
-      </p>
+      </p>}
     </section>
   );
 }

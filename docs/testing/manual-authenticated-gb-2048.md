@@ -1,5 +1,15 @@
 # Manual authenticated GB 2048 check
 
+## User-reported result — 2026-12-13
+
+The user reported completing all six interactive steps in Microsoft Edge: sign
+in, open the existing 2048 entry from My Library, verify it displays, use
+keyboard and mouse controls, save and restore a state, then stop/reopen and
+recover the saved game. This is a **manual functional result reported by the
+user**. No browser trace, network capture, byte count, hash, IndexedDB export,
+or automated authenticated run was collected by the development tools. Do not
+upgrade this record into automated or independently observed evidence.
+
 This procedure validates the real local path from an invited pixzer account and
 its existing Google Drive library record to the isolated player. It does not
 create, upload, rename, or delete a game. Keep the browser session in the normal
@@ -7,6 +17,22 @@ browser; do not export HAR files, copy cookies, or share DevTools screenshots
 that contain account information.
 
 ## Local setup in Microsoft Edge
+
+For a later restart, use two PowerShell terminals in the repository. The app
+loads the already-configured `.env.local`; these commands set only local,
+non-secret origins:
+
+```powershell
+# Terminal 1: pixzer app
+$env:NEXT_PUBLIC_SITE_URL = "http://localhost:3000"
+$env:PIXZER_EMULATOR_PLAYER_ORIGIN = "http://127.0.0.1:3001"
+npm run dev -- --hostname localhost --port 3000
+
+# Terminal 2: isolated player origin
+$env:PIXZER_PLAYER_PORT = "3001"
+$env:PIXZER_EMULATOR_ALLOWED_PARENT_ORIGINS = "http://localhost:3000"
+node player-origin/dev-server.mjs
+```
 
 1. Start the app in development using the already-configured test-project
    environment. Do not substitute production credentials. Start the separate
@@ -44,7 +70,7 @@ that contain account information.
    and release values to the Game Boy core. The 2048 fixture does not assign
    gameplay meaning to every Game Boy button.
 5. Choose **Save state** and wait for pixzer's local-save confirmation. In
-   Edge DevTools, Application → IndexedDB → `pixzer-offline`, check that a
+   Edge DevTools, open Application > IndexedDB > `pixzer-offline` and check that a
    save head and save version were stored for the selected game. Do not export
    these records or share identifying values.
 6. Leave the player using **Stop** or return to My Library, then open the same
@@ -62,9 +88,8 @@ test. Fill this record only after completing the steps above:
 
 | Check | Result | Safe evidence |
 | --- | --- | --- |
-| Invited-account sign-in | Pending manual run | Browser/version only |
-| Existing 2048 download | Pending manual run | HTTP status and byte count |
-| SHA-256/integrity | Pending manual run | Pass/fail only |
-| Core launch and board movement | Pending manual run | Pass/fail and visible board change |
-| Local IndexedDB save | Pending manual run | Store names and pass/fail |
-| Reopen and restore | Pending manual run | Pass/fail and restored board change |
+| Invited-account sign-in | Passed (user-reported manual run) | User reported entering My Library in Edge; no trace collected |
+| Existing 2048 download and display | Passed (user-reported manual run) | User reported opening the existing library item; no HTTP status/byte count collected |
+| SHA-256/integrity | Not separately evidenced | No hash or integrity diagnostic was collected for that session |
+| Core launch and controls | Passed (user-reported manual run) | User reported keyboard and mouse controls; no automated input trace collected |
+| Local save and restore | Passed (user-reported manual run) | User reported saving/restoring and recovering after reopen; no IndexedDB evidence collected |
