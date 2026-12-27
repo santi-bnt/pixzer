@@ -96,6 +96,9 @@ class FakeStore {
 
   put(value) {
     return this.transaction.schedule(() => {
+      if (this.transaction.database.factory.failBlobPuts && (("rom" in value && value.rom instanceof Blob) || ("payload" in value && value.payload instanceof Blob))) {
+        throw new DOMException("Error preparing Blob/File data to be stored in object store", "UnknownError");
+      }
       this.data.set(
         keyString(readPath(value, this.definition.keyPath)),
         clone(value),
@@ -106,6 +109,9 @@ class FakeStore {
 
   add(value) {
     return this.transaction.schedule(() => {
+      if (this.transaction.database.factory.failBlobPuts && (("rom" in value && value.rom instanceof Blob) || ("payload" in value && value.payload instanceof Blob))) {
+        throw new DOMException("Error preparing Blob/File data to be stored in object store", "UnknownError");
+      }
       const key = keyString(readPath(value, this.definition.keyPath));
       if (this.data.has(key)) {
         throw new DOMException("Duplicate key", "ConstraintError");
@@ -249,6 +255,7 @@ class FakeIndexedDbFactory {
   databases = new Map();
   blockNextOpen = false;
   failNextRequest = null;
+  failBlobPuts = false;
 
   open(name, version) {
     const request = new Request();
@@ -417,6 +424,23 @@ test("ROM bytes are checksum-verified before entering IndexedDB", async () => {
 
   await repo.putVerifiedGame(scope("user-a"), game("user-a"));
   assert.equal((await repo.listGames(scope("user-a"))).length, 1);
+});
+
+test("WebKit Blob clone failures fall back to verified ArrayBuffers and restore Blob API records", async () => {
+  const factory = new FakeIndexedDbFactory();
+  factory.failBlobPuts = true;
+  const databaseName = "test-webkit-blob-clone-fallback";
+  const repo = createIndexedDbOfflineRepository({ factory, databaseName });
+  const record = game("user-a");
+  await repo.putVerifiedGame(scope("user-a"), record);
+  const version = save("user-a", "version-1");
+  await repo.writeLocalSave(scope("user-a"), version, operation("user-a", version));
+
+  const stores = factory.databases.get(databaseName).records;
+  assert.ok([...stores.get("games").values()][0].rom instanceof ArrayBuffer);
+  assert.ok([...stores.get("saveVersions").values()][0].payload instanceof ArrayBuffer);
+  assert.ok((await repo.getGame(scope("user-a"), record.gameId))?.rom instanceof Blob);
+  assert.ok((await repo.getSaveVersion(scope("user-a"), version.versionId))?.payload instanceof Blob);
 });
 
 test("local save version, head, and outbox are written together", async () => {

@@ -20,6 +20,33 @@ const STORE = {
 } as const;
 
 const SHA256_PATTERN = /^[a-f\d]{64}$/i;
+const SMALL_BLOB_FALLBACK_LIMIT_BYTES = 16 * 1024 * 1024;
+
+type StoredOfflineGameRecord = Omit<OfflineGameRecord, "rom"> & {
+  rom: Blob | ArrayBuffer;
+};
+type StoredSaveVersionRecord = Omit<SaveVersionRecord, "payload"> & {
+  payload: Blob | ArrayBuffer;
+};
+
+function normalizeStoredSaveVersion(record: StoredSaveVersionRecord): SaveVersionRecord {
+  if (record.payload instanceof Blob) return { ...record, payload: record.payload };
+  return { ...record, payload: new Blob([record.payload], { type: "application/octet-stream" }) };
+}
+
+async function toStoredSaveVersion(version: SaveVersionRecord): Promise<StoredSaveVersionRecord> {
+  return { ...version, payload: await version.payload.arrayBuffer() };
+}
+
+function normalizeStoredGame(record: StoredOfflineGameRecord): OfflineGameRecord {
+  if (record.rom instanceof Blob) return { ...record, rom: record.rom };
+  return { ...record, rom: new Blob([record.rom], { type: "application/octet-stream" }) };
+}
+
+function isBlobCloneFailure(error: unknown): boolean {
+  if (!error || typeof error !== "object" || !("code" in error) || error.code !== "database") return false;
+  return "cause" in error && error.cause instanceof Error && error.cause.name === "UnknownError";
+}
 
 export type OfflineStorageErrorCode =
   | "unavailable"
@@ -434,8 +461,8 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
         const request = transaction
           .objectStore(STORE.games)
           .index("byUser")
-          .getAll(userId) as IDBRequest<OfflineGameRecord[]>;
-        request.onsuccess = () => context.succeed(request.result);
+          .getAll(userId) as IDBRequest<StoredOfflineGameRecord[]>;
+        request.onsuccess = () => context.succeed(request.result.map(normalizeStoredGame));
         attachRequestFailure(request, context);
       },
     );
@@ -455,8 +482,8 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
       (transaction, context) => {
         const request = transaction
           .objectStore(STORE.games)
-          .get([userId, gameId]) as IDBRequest<OfflineGameRecord | undefined>;
-        request.onsuccess = () => context.succeed(request.result ?? null);
+          .get([userId, gameId]) as IDBRequest<StoredOfflineGameRecord | undefined>;
+        request.onsuccess = () => context.succeed(request.result ? normalizeStoredGame(request.result) : null);
         attachRequestFailure(request, context);
       },
     );
@@ -469,16 +496,22 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
     validateGame(scope, game);
     await verifyBytes(game.rom, game.romSha256, "ROM");
     const database = await this.database();
-    return runTransaction(
+    const put = (record: StoredOfflineGameRecord) => runTransaction(
       database,
       STORE.games,
       "readwrite",
       (transaction, context) => {
-        const request = transaction.objectStore(STORE.games).put(game);
+        const request = transaction.objectStore(STORE.games).put(record);
         request.onsuccess = () => context.succeed(undefined);
         attachRequestFailure(request, context);
       },
     );
+    try {
+      await put(game);
+    } catch (error) {
+      if (!isBlobCloneFailure(error) || game.sizeBytes > SMALL_BLOB_FALLBACK_LIMIT_BYTES) throw error;
+      await put({ ...game, rom: await game.rom.arrayBuffer() });
+    }
   }
 
   async deleteGame(scope: OfflineAccountScope, gameId: string): Promise<void> {
@@ -539,10 +572,8 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
       (transaction, context) => {
         const request = transaction
           .objectStore(STORE.saveVersions)
-          .get([userId, versionId]) as IDBRequest<
-          SaveVersionRecord | undefined
-        >;
-        request.onsuccess = () => context.succeed(request.result ?? null);
+          .get([userId, versionId]) as IDBRequest<StoredSaveVersionRecord | undefined>;
+        request.onsuccess = () => context.succeed(request.result ? normalizeStoredSaveVersion(request.result) : null);
         attachRequestFailure(request, context as TransactionContext<unknown>);
       },
     );
@@ -556,6 +587,7 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
     validateVersion(scope, version);
     validateOperation(scope, version, operation);
     await verifyBytes(version.payload, version.payloadSha256, "Save");
+    const storedVersion = await toStoredSaveVersion(version);
     const userId = scope.userId;
     const database = await this.database();
     return runTransaction(
@@ -575,7 +607,7 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
           const currentHead = headRequest.result;
           const enqueueNewVersion = () => {
             try {
-              versions.add(version);
+              versions.add(storedVersion);
               heads.put({
                 userId,
                 gameId: version.gameId,
@@ -617,7 +649,7 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
           const previousRequest = versions.get([
             userId,
             currentHead.versionId,
-          ]) as IDBRequest<SaveVersionRecord | undefined>;
+          ]) as IDBRequest<StoredSaveVersionRecord | undefined>;
           attachRequestFailure(previousRequest, context);
           previousRequest.onsuccess = () => {
             const previous = previousRequest.result;
@@ -757,7 +789,7 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
           const versionRequest = versions.get([
             userId,
             operation.versionId,
-          ]) as IDBRequest<SaveVersionRecord | undefined>;
+          ]) as IDBRequest<StoredSaveVersionRecord | undefined>;
           attachRequestFailure(versionRequest, context);
           versionRequest.onsuccess = () => {
             const version = versionRequest.result;
@@ -779,7 +811,7 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
             const versionUpdate = versions.put({
               ...version,
               status: patch.status ?? version.status,
-            } satisfies SaveVersionRecord);
+            } satisfies StoredSaveVersionRecord);
             versionUpdate.onerror = () => context.fail(versionUpdate.error);
             context.succeed(undefined);
           };
@@ -822,7 +854,7 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
           const versionRequest = versions.get([
             userId,
             operation.versionId,
-          ]) as IDBRequest<SaveVersionRecord | undefined>;
+          ]) as IDBRequest<StoredSaveVersionRecord | undefined>;
           attachRequestFailure(versionRequest, context);
           versionRequest.onsuccess = () => {
             const version = versionRequest.result;
@@ -872,7 +904,7 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
               ...version,
               cloudRevision,
               status: "synced",
-            } satisfies SaveVersionRecord);
+            } satisfies StoredSaveVersionRecord);
             versionUpdate.onerror = () => context.fail(versionUpdate.error);
             const operationUpdate = outbox.put({
               ...operation,
@@ -899,6 +931,7 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
         "A conflicting remote version must include its cloud revision.",
       );
     }
+    const storedRemoteVersion = await toStoredSaveVersion(remoteVersion);
     const database = await this.database();
     return runTransaction(
       database,
@@ -926,7 +959,7 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
           const localRequest = versions.get([
             userId,
             operation.versionId,
-          ]) as IDBRequest<SaveVersionRecord | undefined>;
+          ]) as IDBRequest<StoredSaveVersionRecord | undefined>;
           attachRequestFailure(localRequest, context);
           localRequest.onsuccess = () => {
             const localVersion = localRequest.result;
@@ -954,7 +987,7 @@ export class IndexedDbOfflineRepository implements OfflineRepository {
               return;
             }
             try {
-              versions.add({ ...remoteVersion, status: "conflict" });
+              versions.add({ ...storedRemoteVersion, status: "conflict" });
               versions.put({ ...localVersion, status: "conflict" });
               outbox.put({
                 ...operation,

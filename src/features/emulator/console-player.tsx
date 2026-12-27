@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ConsoleHardware } from "@/features/emulator/console-hardware";
+import { PlayerLaunchPanel } from "@/features/emulator/player-launch-panel";
 import { ControlSettingsDialog } from "@/features/emulator/control-settings-dialog";
 import { PlayerInputRouter } from "@/features/emulator/player-input-router.mjs";
 import { createIndexedDbOfflineRepository } from "@/features/offline/storage/indexeddb-repository";
@@ -71,6 +72,8 @@ type Props = {
   title: string;
   fileName: string;
   sizeBytes: number;
+  coverImageId: string | null;
+  engine?: "emulatorjs" | "sameboy-direct";
 };
 
 type LaunchMessage = {
@@ -87,7 +90,7 @@ type LaunchMessage = {
   initialBattery?: Blob;
 };
 
-type PlayerPhase = "idle" | "downloading" | "launching" | "loading" | "ready" | "error";
+type PlayerPhase = "idle" | "downloading" | "verifying" | "launching" | "loading" | "ready" | "error";
 type PlayerDiagnostic = {
   at: string;
   elapsedMs: number;
@@ -105,6 +108,8 @@ type PlayerDiagnostic = {
   providerIntegrityVerified?: boolean;
   sha256Computed?: boolean;
   errorCode?: string;
+  errorName?: string;
+  errorDetail?: string;
 };
 const PLAYER_DIAGNOSTICS_KEY = "pixzer-player-diagnostics-v1";
 const subscribeToClientReadiness = () => () => {};
@@ -157,6 +162,8 @@ export function ConsolePlayer({
   title,
   fileName,
   sizeBytes,
+  coverImageId,
+  engine = "emulatorjs",
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const developmentCommitCountRef = useRef(0);
@@ -173,7 +180,8 @@ export function ConsolePlayer({
   const downloadBytesRef = useRef(0);
   const downloadStatusRef = useRef<number | null>(null);
   const coreConfig = PLAYER_CORES[consoleId];
-  const core = coreConfig.core;
+  const directSameBoy = engine === "sameboy-direct" && (consoleId === "gb" || consoleId === "gbc");
+  const core = directSameBoy ? "sameboy" : coreConfig.core;
   const controlScheme = coreConfig.controlScheme;
   const [phase, setPhase] = useState<PlayerPhase>("idle");
   const clientReady = useSyncExternalStore(
@@ -184,6 +192,7 @@ export function ConsolePlayer({
   const [frameNonce, setFrameNonce] = useState("");
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [technicalError, setTechnicalError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
   const [storageOk, setStorageOk] = useState(true);
@@ -729,6 +738,13 @@ export function ConsolePlayer({
           );
         })
         .catch((caught: unknown) => {
+          const errorCode = caught && typeof caught === "object" && "code" in caught && typeof caught.code === "string"
+            ? caught.code
+            : caught instanceof Error ? caught.name : "unknown";
+          const cause = caught instanceof Error && caught.cause instanceof Error ? caught.cause : caught;
+          const errorName = cause instanceof Error ? cause.name : "unknown";
+          const errorDetail = cause instanceof Error ? cause.message.slice(0, 120) : "unknown";
+          recordDiagnostic("local-save-failed", { errorCode, errorName, errorDetail });
           setStorageOk(false);
           setNotice(
             caught instanceof Error &&
@@ -739,7 +755,7 @@ export function ConsolePlayer({
         })
         .finally(() => setSaveBusy(false));
     },
-    [consoleId, controlScheme, core, gameId, repository, userId],
+    [consoleId, controlScheme, core, gameId, recordDiagnostic, repository, userId],
   );
 
   const loadLocalSave = useCallback(
@@ -803,6 +819,7 @@ export function ConsolePlayer({
         if (message.status === "ready") {
           transitionPhase("ready", "core-game-started");
           setError(null);
+          setTechnicalError(null);
         } else if (message.status === "loading") {
           transitionPhase("loading", "iframe-core-loading");
         } else {
@@ -810,6 +827,7 @@ export function ConsolePlayer({
             errorCode: message.errorCode ?? "emulator-failed",
           });
           setError(safeError(message.errorCode));
+          setTechnicalError(`Player frame status: ${message.errorCode ?? "emulator-failed"}.`);
         }
       } else if (message.type === "save-state") {
         saveLocal("state", message.payload);
@@ -856,13 +874,12 @@ export function ConsolePlayer({
   );
 
   async function startGame() {
-    if (phase === "downloading" || phase === "launching" || phase === "loading")
+    if (phase === "downloading" || phase === "verifying" || phase === "launching" || phase === "loading")
       return;
     if (!playerOrigin) {
       transitionPhase("error", "launch-rejected-player-origin");
-      setError(
-        "A separate, trusted player origin is not configured. The emulator was not started.",
-      );
+      setError("This Preview is missing its isolated emulator player, so the game could not start.");
+      setTechnicalError("PIXZER_EMULATOR_PLAYER_ORIGIN is empty or invalid. No ROM download was requested.");
       return;
     }
     if (
@@ -872,12 +889,14 @@ export function ConsolePlayer({
     ) {
       transitionPhase("error", "launch-rejected-rom-size", { expectedBytes: sizeBytes });
       setError("This game is larger than the browser player limit of 256 MiB.");
+      setTechnicalError(`Recorded size: ${sizeBytes} bytes; allowed maximum: ${PLAYER_MAX_ROM_BYTES} bytes.`);
       return;
     }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     setError(null);
+    setTechnicalError(null);
     setNotice(null);
     setProgress(0);
     diagnosticsStartedAtRef.current = performance.now();
@@ -940,6 +959,12 @@ export function ConsolePlayer({
         // server stream's size and provider MD5 checks both finish cleanly.
         providerIntegrityVerified: true,
       });
+      transitionPhase("verifying", "download-integrity-confirmed", {
+        receivedBytes: rom.size,
+        expectedBytes: sizeBytes,
+        sizeVerified: true,
+        providerIntegrityVerified: true,
+      });
       const hashStartedAt = performance.now();
       const romSha256 = await sha256Blob(rom);
       romShaRef.current = romSha256;
@@ -955,9 +980,7 @@ export function ConsolePlayer({
       const repo = repository;
       try {
         const timestamp = Date.now();
-        await repo.putVerifiedGame(
-          { userId },
-          {
+        const gameRecord = {
             userId,
             gameId,
             title,
@@ -968,8 +991,8 @@ export function ConsolePlayer({
             rom,
             cachedAt: timestamp,
             verifiedAt: timestamp,
-          },
-        );
+          };
+        await repo.putVerifiedGame({ userId }, gameRecord);
         initialState = await loadLocalSave("state");
         initialBattery = await loadLocalSave("battery");
         setStorageOk(true);
@@ -982,6 +1005,15 @@ export function ConsolePlayer({
           );
       } catch (storageFailure) {
         setStorageOk(false);
+        const errorCode = storageFailure && typeof storageFailure === "object" && "code" in storageFailure && typeof storageFailure.code === "string"
+          ? storageFailure.code
+          : storageFailure instanceof Error ? storageFailure.name : "unknown";
+        const errorName = storageFailure instanceof Error && storageFailure.cause instanceof Error
+          ? storageFailure.cause.name
+          : storageFailure instanceof Error ? storageFailure.name : "unknown";
+        const cause = storageFailure instanceof Error && storageFailure.cause instanceof Error ? storageFailure.cause : storageFailure;
+        const errorDetail = cause instanceof Error ? cause.message.slice(0, 120) : "unknown";
+        recordDiagnostic("verified-rom-cache-failed", { errorCode, errorName, errorDetail });
         setNotice(storedError(storageFailure));
       }
 
@@ -1019,6 +1051,11 @@ export function ConsolePlayer({
         caught instanceof Error && ["rom-load-failed", "drive-reauthorization-required"].includes(caught.message)
           ? safeError(caught.message)
           : "The authenticated download or integrity check failed. pixzer did not start the game with incomplete bytes.",
+      );
+      setTechnicalError(
+        caught instanceof Error && ["rom-load-failed", "drive-reauthorization-required"].includes(caught.message)
+          ? `Authenticated download failed with ${caught.message}.`
+          : "Authenticated download, provider integrity, size, or local checksum validation failed.",
       );
     }
   }
@@ -1070,7 +1107,7 @@ export function ConsolePlayer({
   }
 
   const isBusy =
-    phase === "downloading" || phase === "launching" || phase === "loading";
+    phase === "downloading" || phase === "verifying" || phase === "launching" || phase === "loading";
   const displayRatio: Record<ConsoleId, string> = {
     gb: "10 / 9",
     gbc: "10 / 9",
@@ -1137,13 +1174,33 @@ export function ConsolePlayer({
   return (
     <section
       className="space-y-4 focus-visible:outline-none"
-      aria-labelledby="console-player-heading"
+      aria-label={`${coreConfig.systemName} player: ${title}`}
       data-player-hydrated={clientReady ? "true" : "false"}
       data-keyboard-input-surface={phase === "ready" ? "true" : "false"}
       ref={containerRef}
       tabIndex={0}
     >
-      {!soloView && !compactReadyView && <div className="flex flex-wrap items-end justify-between gap-3">
+      {phase !== "ready" && <PlayerLaunchPanel
+        title={title}
+        fileName={fileName}
+        sizeBytes={sizeBytes}
+        consoleId={consoleId}
+        consoleName={coreConfig.systemName}
+            coreName={directSameBoy ? "SameBoy" : coreConfig.displayName}
+        coverImageId={coverImageId}
+        phase={phase}
+        progress={progress}
+        error={error}
+        technicalError={technicalError}
+        notice={notice}
+        saveBusy={saveBusy}
+        storageOk={storageOk}
+        playerOriginConfigured={Boolean(playerOrigin)}
+        playDisabled={isBusy || !clientReady}
+        onPlay={() => void startGame()}
+      />}
+
+      {phase === "ready" && !soloView && !compactReadyView && <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-[.2em] text-accent">
             {coreConfig.systemName} · browser preview
@@ -1159,95 +1216,25 @@ export function ConsolePlayer({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {phase === "ready" && (
-            <button
-              className="min-h-10 rounded-lg border border-token px-3 text-sm"
-              onClick={() => void toggleFullscreen()}
-              type="button"
-            >
-              {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-            </button>
-          )}
-          {phase !== "idle" && (
-            <button
-              className="min-h-10 rounded-lg border border-token px-3 text-sm"
-              onClick={stopGame}
-              type="button"
-            >
-              Stop
-            </button>
-          )}
-        </div>
-      </div>}
-
-      {!soloView && !compactReadyView && <div className="rounded-2xl border border-token bg-surface-soft p-4">
-        <p className="text-sm font-medium">Emulator core</p>
-        <p className="mt-2 text-xs text-muted">
-          Pinned {coreConfig.displayName} core · experimental and not yet
-          validated for this console. pixzer does not distribute BIOS or
-          firmware.
-        </p>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
           <button
-            className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-[var(--accent-contrast)] disabled:opacity-50"
-            disabled={isBusy || !clientReady}
-            onClick={() => void startGame()}
+            className="min-h-10 rounded-lg border border-token px-3 text-sm"
+            onClick={() => void toggleFullscreen()}
             type="button"
           >
-            {phase === "downloading"
-              ? "Downloading…"
-              : phase === "loading" || phase === "launching"
-                ? "Starting…"
-                : phase === "ready"
-                  ? "Restart game"
-                  : "Play"}
+            {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
           </button>
-          {phase === "downloading" && (
-            <span className="text-xs text-muted">
-              Verified download: {Math.round(progress * 100)}%
-            </span>
-          )}
-          {phase === "loading" && (
-            <span className="text-xs text-muted">
-              Loading the pinned {coreConfig.displayName} core…
-            </span>
-          )}
-          {phase === "ready" && (
-            <span className="text-xs text-muted">
-              Game running. Use the keyboard, gamepad, or console controls below.
-              If audio is blocked by autoplay, click the display once to enable it.
-            </span>
-          )}
+          <button
+            className="min-h-10 rounded-lg border border-token px-3 text-sm"
+            onClick={stopGame}
+            type="button"
+          >
+            Stop
+          </button>
         </div>
-        {phase === "downloading" && (
-          <progress
-            aria-label="Verified game download"
-            className="mt-3 block h-2 w-full accent-[var(--accent)]"
-            max={1}
-            value={progress}
-          />
-        )}
-        {error && (
-          <p className="mt-3 text-sm text-accent" role="alert">
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p className="mt-3 text-xs leading-5 text-muted" role="status">
-            {saveBusy ? "Saving locally… " : ""}
-            {notice}
-          </p>
-        )}
-        {!storageOk && (
-          <p className="mt-2 text-xs text-accent">
-            Persistent local save support is unavailable; no cloud save sync is
-            configured.
-          </p>
-        )}
       </div>}
 
       {(phase === "launching" || phase === "loading" || phase === "ready") && (
-        <div data-player-view={playerView} className={`${isFullscreen ? "h-full w-full overflow-y-auto bg-black p-3" : "mx-auto w-full"} ${soloView ? "max-w-6xl" : consoleId === "gb" || consoleId === "gbc" ? "max-w-xl" : consoleId === "gba" ? "max-w-5xl" : consoleId === "nds" ? "max-w-2xl" : "max-w-6xl"}`} ref={containerRef} tabIndex={-1}>
+        <div data-player-view={playerView} className={`player-active-surface ${isFullscreen ? "h-full w-full overflow-y-auto bg-black p-3" : "mx-auto w-full"} ${soloView ? "max-w-6xl" : consoleId === "gb" || consoleId === "gbc" ? "max-w-xl" : consoleId === "gba" ? "max-w-5xl" : consoleId === "nds" ? "max-w-2xl" : "max-w-6xl"}`} ref={containerRef} tabIndex={-1}>
           {phase === "ready" && consoleId !== "gb" && <div className={`mb-2 flex flex-wrap items-center justify-between gap-2 ${soloView ? "rounded-xl border border-token bg-surface px-2 py-1.5" : ""}`}>
             <fieldset aria-label="Display mode" className="flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-token bg-surface p-1">
               <legend className="sr-only">Display mode</legend>
@@ -1326,7 +1313,7 @@ export function ConsolePlayer({
               ref={frameRef}
               referrerPolicy="origin"
               sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"
-              src={`${playerOrigin}/player-frame.html`}
+              src={`${playerOrigin}/${directSameBoy ? "sameboy-frame.html" : "player-frame.html"}`}
               style={{ aspectRatio: displayRatio[consoleId], imageRendering: "pixelated", maxWidth: consoleId === "nds" ? `min(100%, ${soloView ? "54.67vh" : "44vh"})` : consoleId === "n64" ? `min(100%, ${soloView ? "109vh" : "88vh"})` : undefined }}
               title={`${coreConfig.systemName} game ${title}`}
             />}
@@ -1366,7 +1353,7 @@ export function ConsolePlayer({
           {phase === "ready" && soloView && notice && <p className="mt-2 text-center text-xs text-muted" role="status">{saveBusy ? "Saving locally… " : ""}{notice}</p>}
         </div>
       )}
-      {!soloView && !compactReadyView && <p className="text-xs leading-5 text-subtle">
+      {phase === "ready" && !soloView && !compactReadyView && <p className="text-xs leading-5 text-subtle">
         ROM bytes load through pixzer&apos;s authenticated, integrity-checked
         download route and are passed only to this cross-origin browser frame.
         Emulator assets are served from pixzer&apos;s separate player origin.

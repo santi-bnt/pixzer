@@ -1,0 +1,4 @@
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #050505; }
+#screen { display: block; width: min(100vw, calc(100dvh * 10 / 9)); height: auto; max-height: 100dvh; aspect-ratio: 10 / 9; object-fit: contain; image-rendering: pixelated; touch-action: none; }
+#status { position: fixed; z-index: 2; inset: 0; display: grid; place-items: center; color: #ddd; font: 14px system-ui, sans-serif; pointer-events: none; }

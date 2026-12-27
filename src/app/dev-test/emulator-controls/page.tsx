@@ -44,6 +44,8 @@ export default async function EmulatorControlsTestPage({
         title={fixture.title}
         fileName={fixture.fileName}
         sizeBytes={fixture.sizeBytes}
+        coverImageId={null}
+        engine={process.env.PIXZER_GB_ENGINE === "sameboy-direct" ? "sameboy-direct" : "emulatorjs"}
       />
     </AppShellClient>
   );

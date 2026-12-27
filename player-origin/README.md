@@ -1,45 +1,31 @@
-﻿# pixzer isolated browser player origin
+# pixzer isolated browser player origin
 
-This folder is the root of a separate, static Vercel project. It contains only public emulator assets and a sandboxed frame; it must not contain ROMs, BIOS, firmware, saves, user tokens, or Supabase credentials. The core registry maps GB/GBC to Gambatte, GBA to mGBA, NDS to DeSmuME 2015, and N64 to Mupen64Plus-Next. These five routes are experimental until each system passes the recorded real-browser test matrix.
+The active review package is the direct SameBoy WebAssembly runtime for Game Boy and Game Boy Color. It does not load EmulatorJS, Gambatte, other console cores, game ROMs, BIOS, firmware, saves, Auth data, or credentials. The legacy EmulatorJS assets elsewhere in this source tree are not part of the deployed SameBoy package.
 
 ## Local development
 
-Run the app at `http://localhost:3000`, then run `node player-origin/dev-server.mjs` from the repository root. Set `PIXZER_EMULATOR_PLAYER_ORIGIN=http://localhost:3001` in the app's local environment. The local player binds only to `127.0.0.1` and allows the two loopback app origins by default. For a harness on a different local port, set `PIXZER_EMULATOR_ALLOWED_PARENT_ORIGINS` to the exact app and harness origins before starting the player server.
+Run pixzer at `http://localhost:3000` and `node player-origin/dev-server.mjs` from the repository root. Set `PIXZER_EMULATOR_PLAYER_ORIGIN=http://127.0.0.1:3001` and `PIXZER_GB_ENGINE=sameboy-direct` for the local app. The dev server binds to loopback and serves the direct SameBoy document with a stricter CSP than the legacy EmulatorJS frame.
 
-## Vercel project
+The parent app authenticates and verifies a game download before transferring the bytes to a sandboxed iframe. The frame checks the exact parent origin, source window, launch nonce, console/core mapping, and maximum ROM size. Save bytes return through the same nonce-bound channel. The player receives no Supabase or Google credentials and no ROM URL.
 
-Create a second Vercel project from this repository, set **Root Directory** to `player-origin`, **Framework Preset** to **Other**, and **Output Directory** to `public`. Assign a dedicated player domain, then set `PIXZER_EMULATOR_PLAYER_ORIGIN` only in the pixzer Preview environment until the player has passed review.
+## Reproducible SameBoy package
 
-The player is a static delivery origin with no private data, Auth session, API, ROMs, or secrets. Vercel Authentication on this origin may block iframe loading; keep the pixzer app Preview protected, and only make the dedicated static asset origin public if required for the frame to load. Its CSP still restricts which app origins may embed it. Do not weaken protection on the pixzer app or expose its Preview data.
+Source commit, fixed Emscripten image and apt snapshot, RGBDS source, build recipe, hashes, and license notices are documented in [`sameboy-build/DISTRIBUTION.md`](sameboy-build/DISTRIBUTION.md) and [`ASSET-PROVENANCE.md`](ASSET-PROVENANCE.md). Final link optimization is `-O2`; the earlier `-O3` build accepted input but produced a blank framebuffer and is rejected.
 
-The `frame-ancestors` list in `vercel.json` is deliberately exact. Add the exact authorized pixzer Preview origin after Vercel reveals its stable branch URL. Do not use a `*.vercel.app` wildcard. Keep `https://pixzer.vercel.app` as the only production app origin. Do not add an origin that is not controlled by pixzer.
+Generate the isolated static package with:
 
-The static origin executes only local scripts, uses a restrictive CSP, and has no access to pixzer's cookies because it is a different origin. The parent sends a game Blob only after the server's authenticated Google Drive route has verified ownership, size, and provider checksum. The player returns save bytes to the authenticated parent through a nonce-bound, origin-checked message channel; saves remain local to the account/device partition.
+```powershell
+./scripts/package-sameboy-player.ps1 -AllowedParentOrigin 'https://<exact-preview-origin>'
+```
 
-## Preview readiness and access control (2026-12-11)
+The script writes `artifacts/sameboy-build/deploy`, validates the three pinned runtime hashes, and excludes ROMs, firmware, EmulatorJS, Gambatte, and all other cores. It writes an exact `frame-ancestors` allow-list; wildcards are rejected. Do not deploy the full `player-origin` source directory as the SameBoy package.
 
-The pixzer app Preview for the player branch reports a successful Vercel check, but this checkout is not linked to a Vercel project and has no Vercel CLI available, so the exact deployment URL, project settings, protection state, and Preview variables could not be inspected here. The separate `player-origin` Vercel project is not verified as deployed. Keep the app Preview behind Vercel Authentication; do not add a protection bypass or alter Production variables.
+## Vercel and current Preview
 
-When an authorized Vercel operator configures the separate static project, use these exact project fields:
+The separate project `pixzer-player-origin` serves the generated static package at `https://pixzer-player-origin.vercel.app`; Vercel Authentication protection remains enabled. Its current package CSP allows only the stable pixzer branch Preview origin `https://pixzer-git-codex-browser-emulator-20261129-santi-bnts-projects.vercel.app` to frame the player. The exact host is not a wildcard.
 
-- **Git repository:** `santi-bnt/pixzer`
-- **Root Directory:** `player-origin`
-- **Framework Preset:** `Other`
-- **Output Directory:** `public` (already set in `vercel.json`)
-- **Build/Install Command:** leave unset; this folder is a static asset site with no package install or build step.
-- **Environment Variables:** none in the static player project.
-- **Preview protection:** keep Vercel Authentication enabled. Do not bypass it to make the iframe load; verify the protected cross-origin iframe flow with an authorized browser session first.
+Only that pixzer Preview branch has `PIXZER_EMULATOR_PLAYER_ORIGIN=https://pixzer-player-origin.vercel.app` and `PIXZER_GB_ENGINE=sameboy-direct`. Its resolved Supabase URL was checked against test project `zkgvbxcanjuqbnvrnnmc`. `PIXZER_GOOGLE_DRIVE_ENABLED` remains false and uploads remain disabled until the existing Drive OAuth client is verified as belonging to the test project. Production pixzer and Supabase variables were not changed.
 
-In the pixzer app project's **Preview** environment only, `PIXZER_EMULATOR_PLAYER_ORIGIN` must equal the final HTTPS origin assigned to that static project, with no path or trailing slash. In `player-origin/vercel.json`, `frame-ancestors` must contain only the exact app origins authorized to embed it: keep `https://pixzer.vercel.app` and loopback development origins as appropriate, and add the exact stable pixzer Preview origin only after Vercel assigns and verifies it. Never use a `*.vercel.app` wildcard. The current CSP has no app Preview origin, so the deployed frame must not be treated as Preview-ready yet.
+## Validation limits
 
-The authorized hosted test project `zkgvbxcanjuqbnvrnnmc` was read-only verified as `ACTIVE_HEALTHY` on 2026-12-11. The user later reported a successful manual Edge flow on 2026-12-13 using the existing invited account and GB 2048 entry, including gameplay controls, save, stop/reopen, and restore. Development tools did not collect an independent trace, HTTP status, byte count, checksum, or IndexedDB record for that session; see [`manual-authenticated-gb-2048.md`](../docs/testing/manual-authenticated-gb-2048.md). Do not substitute the production Supabase project. The 134.2 MB transfer remains untested in this branch.
-
-Do not make the static core origin public until the license and corresponding-source/build-provenance gates in [`ASSET-PROVENANCE.md`](./ASSET-PROVENANCE.md) are resolved. Vercel Preview deployment success does not clear these distribution obligations.
-
-## Asset provenance and license review
-
-The browser runtime is EmulatorJS 4.2.3 (`@emulatorjs/emulatorjs` npm package) with self-hosted cores at the same version. `public/data/src` is the readable upstream runtime source; the runtime's update check and external core fallback have been removed. Core archives and reports are local. Exact package integrity, extracted-file SHA-256 values and source references are in `ASSET-PROVENANCE.md`.
-
-The EmulatorJS package is GPL-3.0. Core license texts and upstream sources are documented in `public/licenses/` and `ASSET-PROVENANCE.md`. Upstream source/build provenance is not exact for the additional core archives, and GPL/MPL compatibility questions remain. Obtain legal review and corresponding-source/build provenance before public distribution. This branch is not a production-ready emulator distribution.
-
-No copyrighted ROM, BIOS dump, firmware dump, user save, or proprietary image is included. No BIOS/firmware is needed or bundled by pixzer. For DS, the registered DeSmuME 2015 core remains the tested-startup choice; other cores are not exposed.
+The local direct-runtime E2E verifies the pinned Game Boy 2048 fixture, polled core inputs, framebuffer changes, save-state and battery round trips, and audio sample delivery. Integrated GB and GBC tests pass in Chromium and WebKit; they verify the iframe boundary and keep the existing four skins/controls without replacing the iframe. This does not prove authenticated My Library/Drive operation, audible output from a physical speaker, or compatibility on a physical iPhone Safari/PWA. Keep the app Preview protected and test it in a real authenticated browser before claiming those results.

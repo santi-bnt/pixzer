@@ -9,7 +9,7 @@ const host = "127.0.0.1";
 const port = Number(process.env.PIXZER_PLAYER_PORT ?? 3001);
 const mime = new Map([
   [".html", "text/html; charset=utf-8"], [".js", "text/javascript; charset=utf-8"],
-  [".css", "text/css; charset=utf-8"], [".json", "application/json; charset=utf-8"],
+  [".css", "text/css; charset=utf-8"], [".mjs", "text/javascript; charset=utf-8"], [".json", "application/json; charset=utf-8"],
   [".data", "application/octet-stream"], [".wasm", "application/wasm"], [".txt", "text/plain; charset=utf-8"],
 ]);
 
@@ -34,15 +34,24 @@ const csp = [
   "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:",
   "media-src blob: data:", "connect-src 'self' blob:", "worker-src 'self' blob:", "object-src 'none'",
 ].join("; ");
+const sameBoyCsp = [
+  "default-src 'none'", "base-uri 'none'", "form-action 'none'",
+  `frame-ancestors 'self' ${allowedParents().join(" ")}`,
+  "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self' blob:",
+  "media-src blob: data:", "worker-src 'self' blob:", "object-src 'none'",
+].join("; ");
 
 createServer(async (request, response) => {
   if (request.method !== "GET" && request.method !== "HEAD") {
     response.writeHead(405, { Allow: "GET, HEAD" }).end();
     return;
   }
+  let directSameBoyDocument = false;
   let target;
   try {
     const decoded = decodeURIComponent(new URL(request.url ?? "/", `http://${host}:${port}`).pathname);
+    directSameBoyDocument = decoded === "/sameboy-frame.html";
     target = path.resolve(root, `.${decoded}`);
   } catch {
     response.writeHead(400).end();
@@ -58,7 +67,7 @@ createServer(async (request, response) => {
     response.writeHead(200, {
       "Content-Type": mime.get(path.extname(target).toLowerCase()) ?? "application/octet-stream",
       "Content-Length": details.size,
-      "Content-Security-Policy": csp,
+      "Content-Security-Policy": directSameBoyDocument ? sameBoyCsp : csp,
       "Referrer-Policy": "strict-origin",
       "X-Content-Type-Options": "nosniff",
       "Permissions-Policy": "gamepad=(self), fullscreen=(self), screen-wake-lock=(self), camera=(), microphone=(), geolocation=()",
