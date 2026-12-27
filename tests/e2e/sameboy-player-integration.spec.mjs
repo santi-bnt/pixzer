@@ -55,7 +55,9 @@ test("Game Boy direct SameBoy engine runs through the isolated pixzer frame and 
   await page.waitForTimeout(120);
   await expect.poll(() => frame?.evaluate(() => window.__sameBoyRuntime?.getPolledButtons())).toBe(1 << 3);
   const dpad = page.locator('[data-directional-pad="modern"]');
-  await dpad.hover({ position: { x: 40, y: 8 } });
+  const dpadBounds = await dpad.boundingBox();
+  expect(dpadBounds).toBeTruthy();
+  await dpad.hover({ position: { x: dpadBounds.width / 2, y: 8 } });
   await page.mouse.down();
   await expect.poll(() => frame?.evaluate(() => window.__sameBoyRuntime?.getPolledButtons())).toBe((1 << 3) | (1 << 4));
   await page.mouse.up();
@@ -88,10 +90,139 @@ test("Game Boy direct SameBoy engine runs through the isolated pixzer frame and 
   }
   await page.getByRole("dialog").getByRole("button", { name: "Cargar partida" }).evaluate((button) => button.click());
   await expect(page.getByRole("status")).toContainText(/Local (state|battery) save loaded\./, { timeout: 10_000 });
-  await page.getByRole("dialog").getByRole("button", { name: "Close game menu" }).evaluate((button) => button.click());
+  await page.getByRole("dialog").getByRole("button", { name: "Close game menu" }).click();
   expect(await hash()).not.toBe(before);
   expect(downloads).toBe(1);
   expect(errors).toEqual([]);
+
+  await page.getByRole("button", { name: "Open game menu" }).click();
+  await page.getByLabel("Game Boy skin").selectOption("modern");
+  const skinMenu = page.getByRole("dialog");
+  if (await skinMenu.isVisible()) await skinMenu.getByRole("button", { name: "Close game menu" }).click();
+  const startControl = page.locator('button[data-control-action="start"]');
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    const canvasBounds = await screen.boundingBox();
+    expect(canvasBounds).toBeTruthy();
+    expect(Math.abs(canvasBounds.width / canvasBounds.height - 10 / 9)).toBeLessThan(0.01);
+    for (const control of [dpad, page.locator('button[data-control-action="a"]'), startControl]) {
+      const bounds = await control.boundingBox();
+      expect(bounds).toBeTruthy();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.y).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
+    }
+    const closedMenuBounds = await screen.boundingBox();
+    await page.getByRole("button", { name: "Open game menu" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    const openMenuBounds = await screen.boundingBox();
+    expect(openMenuBounds).toEqual(closedMenuBounds);
+    await page.getByRole("dialog").getByRole("button", { name: "Close game menu" }).click();
+  }
+});
+
+test("touch can hold A with the D-pad, slide into a diagonal, and release at the SameBoy core", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "CDP trusted touch dispatch is Chromium-only.");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const rom = await readFile(path.resolve("artifacts/sameboy-build/game2048/source/2048.gb"));
+  await page.route("**/api/games/local-controls-fixture/download", async (route) => {
+    await route.fulfill({ status: 200, headers: { "content-type": "application/octet-stream", "content-length": String(rom.byteLength), "cache-control": "no-store" }, body: rom });
+  });
+  await page.goto("/dev-test/emulator-controls?console=gb");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  const iframe = page.locator('iframe[src$="sameboy-frame.html"]');
+  await expect(iframe).toBeVisible();
+  await expect.poll(() => page.frames().some((candidate) => /sameboy-frame\.html/.test(candidate.url())), { timeout: 20_000 }).toBe(true);
+  const frame = page.frame({ url: /sameboy-frame\.html/ });
+  expect(frame).toBeTruthy();
+  await frame?.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
+  const dpad = page.locator('[data-directional-pad="modern"]');
+  const dpadBox = await dpad.boundingBox();
+  const aBox = await page.locator('button[data-control-action="a"]').boundingBox();
+  expect(dpadBox).toBeTruthy();
+  expect(aBox).toBeTruthy();
+  if (!dpadBox || !aBox) throw new Error("Touch control bounds are unavailable.");
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  for (const box of [dpadBox, aBox]) {
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  }
+
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (id, x, y) => ({ id, x, y, radiusX: 2, radiusY: 2, force: 1 });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [touch(2, aBox.x + aBox.width / 2, aBox.y + aBox.height / 2)],
+  });
+  await page.waitForTimeout(150);
+  const firstTouchMask = await frame?.evaluate(() => window.__sameBoyRuntime?.getPolledButtons());
+  if (firstTouchMask !== 1 << 8) {
+    const layout = await page.evaluate(() => {
+      const ancestors = [];
+      for (let element = document.querySelector('button[data-control-action="a"]'); element && ancestors.length < 8; element = element.parentElement) {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        ancestors.push({ tag: element.tagName, className: typeof element.className === "string" ? element.className : "", x: rect.x, width: rect.width, position: style.position, left: style.left, transform: style.transform, zoom: style.zoom });
+      }
+      return { innerWidth, innerHeight, clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth, scrollLeft: scrollX, bodyWidth: document.body.getBoundingClientRect().width, visualScale: visualViewport?.scale, devicePixelRatio, ancestors };
+    });
+    throw new Error(`A touch did not reach the core: ${JSON.stringify({ firstTouchMask, buttonPressed: await page.locator('button[data-control-action="a"]').getAttribute("data-pressed"), aBox, dpadBox, layout })}`);
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(() => frame?.evaluate(() => window.__sameBoyRuntime?.getPolledButtons())).toBe(0);
+
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [
+      touch(1, dpadBox.x + dpadBox.width / 2, dpadBox.y + dpadBox.height * 0.08),
+      touch(2, aBox.x + aBox.width / 2, aBox.y + aBox.height / 2),
+    ],
+  });
+  await expect.poll(() => frame?.evaluate(() => window.__sameBoyRuntime?.getPolledButtons())).toBe((1 << 4) | (1 << 8));
+
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [
+      touch(1, dpadBox.x + dpadBox.width * 0.82, dpadBox.y + dpadBox.height * 0.18),
+      touch(2, aBox.x + aBox.width / 2, aBox.y + aBox.height / 2),
+    ],
+  });
+  await page.waitForTimeout(150);
+  const diagonalMask = await frame?.evaluate(() => window.__sameBoyRuntime?.getPolledButtons());
+  const diagonalTilt = await dpad.getAttribute("data-tilt");
+  const diagonalExpected = (1 << 4) | (1 << 7) | (1 << 8);
+  if (diagonalMask !== diagonalExpected) {
+    throw new Error(`Touch drag did not retain the diagonal: ${JSON.stringify({ diagonalMask, diagonalTilt })}`);
+  }
+  expect(diagonalTilt).toBe("up-right");
+
+  const directions = [
+    { tilt: "up", x: 0.5, y: 0.08, mask: 1 << 4 },
+    { tilt: "right", x: 0.92, y: 0.5, mask: 1 << 7 },
+    { tilt: "right-down", x: 0.82, y: 0.82, mask: (1 << 7) | (1 << 5) },
+    { tilt: "down", x: 0.5, y: 0.92, mask: 1 << 5 },
+    { tilt: "down-left", x: 0.18, y: 0.82, mask: (1 << 5) | (1 << 6) },
+    { tilt: "left", x: 0.08, y: 0.5, mask: 1 << 6 },
+    { tilt: "up-left", x: 0.18, y: 0.18, mask: (1 << 4) | (1 << 6) },
+  ];
+  for (const direction of directions) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [
+        touch(1, dpadBox.x + dpadBox.width * direction.x, dpadBox.y + dpadBox.height * direction.y),
+        touch(2, aBox.x + aBox.width / 2, aBox.y + aBox.height / 2),
+      ],
+    });
+    await expect.poll(() => frame?.evaluate(() => window.__sameBoyRuntime?.getPolledButtons())).toBe(direction.mask | (1 << 8));
+    await expect(dpad).toHaveAttribute("data-tilt", direction.tilt);
+  }
+
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(() => frame?.evaluate(() => window.__sameBoyRuntime?.getPolledButtons())).toBe(0);
+  await cdp.detach();
 });
 
 test("direct SameBoy engine starts the pinned licensed GBC fixture in the integrated iframe", async ({ page }) => {

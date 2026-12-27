@@ -223,13 +223,12 @@ select {
 }
 
 @keyframes player-active-enter {
+  /* A transformed ancestor would become the containing block for viewport-fixed controls. */
   from {
     opacity: 0.88;
-    transform: translateY(0.25rem);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 

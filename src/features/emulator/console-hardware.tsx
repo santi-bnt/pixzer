@@ -145,14 +145,14 @@ function DirectionalPad({ bindings, onInput, variant = "modern", pressed = new S
     if (!prior) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     const next = release ? new Set<string>() : new Set(dpadActionsAt(event.clientX - bounds.left, event.clientY - bounds.top, bounds.width, bounds.height));
-    const source = `touch:dpad:${event.pointerId}`;
-    for (const action of prior) if (!next.has(action)) onInput(action, false, source);
-    for (const action of next) if (!prior.has(action)) onInput(action, true, source);
+    const sourceFor = (action: string) => `touch:dpad:${event.pointerId}:${action}`;
+    for (const action of prior) if (!next.has(action)) onInput(action, false, sourceFor(action));
+    for (const action of next) if (!prior.has(action)) onInput(action, true, sourceFor(action));
     if (next.size === 0) pointers.current.delete(event.pointerId);
     else pointers.current.set(event.pointerId, next);
   }
   function releaseAll() {
-    for (const [pointerId, actions] of pointers.current) for (const action of actions) onInput(action, false, `touch:dpad:${pointerId}`);
+    for (const [pointerId, actions] of pointers.current) for (const action of actions) onInput(action, false, `touch:dpad:${pointerId}:${action}`);
     pointers.current.clear();
   }
   return <div
