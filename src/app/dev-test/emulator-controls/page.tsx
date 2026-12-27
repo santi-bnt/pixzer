@@ -21,7 +21,7 @@ export default async function EmulatorControlsTestPage({
   const supportedConsoles = ["gb", "gbc", "gba", "nds", "n64"] as const;
   const consoleId = supportedConsoles.find((consoleName) => consoleName === requestedConsole) ?? "gb";
   const fixtures = {
-    gb: { gameId: "local-controls-fixture", title: "2048 controls fixture", fileName: "gb-2048.gb", sizeBytes: 32768 },
+    gb: { gameId: "local-controls-fixture", title: "2048", fileName: "gb-2048.gb", sizeBytes: 32768 },
     gbc: { gameId: "local-controls-fixture-gbc", title: "GBHack controls fixture", fileName: "gbc-gbhack.gbc", sizeBytes: 262144 },
     gba: { gameId: "local-controls-fixture-gba", title: "Arkanoid controls fixture", fileName: "gba-rkanoid.gba", sizeBytes: 183248 },
     nds: { gameId: "local-controls-fixture-nds", title: "Pong DS controls fixture", fileName: "nds-pongds.nds", sizeBytes: 403520 },
@@ -35,9 +35,9 @@ export default async function EmulatorControlsTestPage({
       email="local-controls-test@example.invalid"
       playerViewScope={{ userId: "local-controls-test-user", consoleId }}
     >
-      <h1 className="player-page-chrome mb-4 text-lg font-semibold">Local emulator controls check</h1>
+      <h1 className="player-page-chrome mb-4 text-lg font-semibold">{fixture.title}</h1>
       <ConsolePlayer
-        playerOrigin="http://127.0.0.1:3201"
+        playerOrigin={process.env.PIXZER_EMULATOR_PLAYER_ORIGIN ?? "http://127.0.0.1:3201"}
         gameId={fixture.gameId}
         userId="local-controls-test-user"
         consoleId={consoleId}

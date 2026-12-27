@@ -24,3 +24,5 @@ test-results/
 *.v64
 *.sav
 *.state
+.vercel
+.env*

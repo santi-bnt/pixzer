@@ -41,10 +41,12 @@ export function AppShellClient({ children, active, email, playerViewScope }: Pro
     () => "full",
   );
   const soloView = Boolean(playerViewScope) && normalizePlayerView(storedView) === "solo";
+  const immersiveGbView = playerViewScope?.consoleId === "gb";
+  const immersiveView = soloView || immersiveGbView;
 
   return (
-    <div className="min-h-screen bg-background text-text" data-app-shell-view={soloView ? "solo" : "full"}>
-      <aside className={`${soloView ? "hidden" : ""} fixed inset-y-0 left-0 z-10 hidden w-64 flex-col border-r border-token bg-background-secondary px-5 py-6 lg:flex`}>
+    <div className={`${immersiveView ? "h-[100dvh] overflow-hidden" : "min-h-screen"} bg-background text-text`} data-app-shell-view={immersiveGbView ? "immersive" : soloView ? "solo" : "full"}>
+      <aside className="fixed inset-y-0 left-0 z-10 hidden w-64 flex-col border-r border-token bg-background-secondary px-5 py-6 lg:flex" style={immersiveView ? { display: "none" } : undefined}>
         <a href="/library" aria-label="pixzer home"><Brand /></a>
         <div className="mt-12 px-3 text-[10px] font-bold uppercase tracking-[.2em] text-subtle">Workspace</div>
         <nav className="mt-3 space-y-1">
@@ -60,8 +62,8 @@ export function AppShellClient({ children, active, email, playerViewScope }: Pro
           <div className="ml-auto"><AuthSignOutButton /></div>
         </div>
       </aside>
-      <div className={`${soloView ? "w-full" : "pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-64"}`}>
-        <header className={`${soloView ? "hidden" : ""} flex h-16 items-center justify-between border-b border-token px-5 sm:px-8`}>
+      <div className={`${immersiveView ? "h-full w-full" : "pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-64"}`}>
+        <header className={`${immersiveView ? "hidden" : ""} flex h-16 items-center justify-between border-b border-token px-5 sm:px-8`}>
           <div className="lg:hidden"><a href="/library"><Brand /></a></div>
           <div className="hidden text-sm text-muted lg:block">Your games, close at hand.</div>
           <div className="flex items-center gap-3">
@@ -71,14 +73,14 @@ export function AppShellClient({ children, active, email, playerViewScope }: Pro
             <a href="/settings" className="grid size-9 place-items-center rounded-full border border-token text-sm" aria-label="Settings">⚙</a>
           </div>
         </header>
-        <main className={`${soloView ? "mx-auto w-full max-w-none px-1 py-1 sm:px-2 sm:py-2" : "mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10"}`}>
+        <main className={`${immersiveView ? "h-full w-full overflow-hidden p-0" : "mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10"}`}>
           {playerViewScope
-            ? <div className="player-page-content" data-player-page-mode={soloView ? "solo" : "full"}>{children}</div>
+            ? <div className="player-page-content" data-player-page-mode={immersiveGbView ? "immersive" : soloView ? "solo" : "full"}>{children}</div>
             : children}
         </main>
-        <div className={soloView ? "hidden" : ""}><AppFooter /></div>
+        <div className={immersiveView ? "hidden" : ""}><AppFooter /></div>
       </div>
-      <nav className={`${soloView ? "hidden" : ""} fixed inset-x-0 bottom-0 z-20 flex justify-around border-t border-token bg-background-secondary/95 px-2 pb-[max(.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur lg:hidden`}>
+      <nav className={`${soloView || playerViewScope ? "hidden" : ""} fixed inset-x-0 bottom-0 z-20 flex justify-around border-t border-token bg-background-secondary/95 px-2 pb-[max(.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur lg:hidden`}>
         {nav.slice(0, 4).map(([label, href, icon]) => <a key={label} href={href} className="flex min-w-16 flex-col items-center gap-1 rounded-lg px-2 py-1 text-[10px] text-muted"><span className="text-lg">{icon}</span>{label}</a>)}
       </nav>
     </div>

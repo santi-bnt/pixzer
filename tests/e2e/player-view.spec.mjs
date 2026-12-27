@@ -45,11 +45,40 @@ for (const fixtureInfo of fixtures) {
     const layoutEvidence = [];
     for (const width of [320, 375, 390, 1440]) {
       await page.setViewportSize({ width, height: width < 600 ? 844 : 960 });
+      if (width < 600) await expect(appShell.locator(":scope > nav")).toBeHidden();
       const bounds = await frameElement.boundingBox();
+      const canvasBounds = await frame.locator("canvas").boundingBox();
       const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(bounds).toBeTruthy();
+      expect(canvasBounds).toBeTruthy();
       expect(pageWidth, `${fixtureInfo.console} full interface overflow at ${width}px`).toBeLessThanOrEqual(width);
       expect(Math.abs(bounds.width / bounds.height - fixtureInfo.ratio), `${fixtureInfo.console} iframe ratio at ${width}px`).toBeLessThan(0.03);
+      const overlappingControls = await page.locator(`[data-console-shell='${fixtureInfo.console}'] button`).evaluateAll((buttons, frameBox) => {
+        const visibleButtons = buttons.filter((button) => button.getClientRects().length > 0);
+        return visibleButtons.map((button) => {
+          const box = button.getBoundingClientRect();
+          return { label: button.getAttribute("aria-label"), box: { x: box.x, y: box.y, width: box.width, height: box.height }, screenBox: frameBox, overlap: box.left < frameBox.x + frameBox.width && box.right > frameBox.x && box.top < frameBox.y + frameBox.height && box.bottom > frameBox.y };
+        }).filter((entry) => entry.overlap);
+      }, canvasBounds);
+      expect(overlappingControls, `${fixtureInfo.console} physical controls overlap the game screen at ${width}px`).toEqual([]);
+      const overlaidControls = await page.locator(`[data-console-shell='${fixtureInfo.console}'] button`).evaluateAll((buttons) => {
+        const controls = buttons
+          .filter((button) => button.getClientRects().length > 0 && !button.getAttribute("aria-label")?.startsWith("Move "))
+          .map((button) => ({ label: button.getAttribute("aria-label"), rect: button.getBoundingClientRect() }));
+        const utilities = controls.filter(({ label }) => /^(Start|Select)/.test(label ?? ""));
+        const overlaps = [];
+        for (const first of utilities) {
+          for (const second of controls) {
+            if (first === second) continue;
+            if (first.rect.left < second.rect.right && first.rect.right > second.rect.left && first.rect.top < second.rect.bottom && first.rect.bottom > second.rect.top) {
+              overlaps.push([first.label, second.label]);
+            }
+          }
+        }
+        return overlaps;
+      });
+      expect(overlaidControls, `${fixtureInfo.console} controls overlap each other at ${width}px`).toEqual([]);
+      await page.locator(`[data-console-shell='${fixtureInfo.console}']`).screenshot({ path: testInfo.outputPath(`${fixtureInfo.console}-hardware-full-${width}.png`) });
       layoutEvidence.push({ width, frame: bounds, pageWidth });
       if (width === 390 || width === 1440) {
         for (const theme of ["light", "dark"]) {
@@ -60,6 +89,23 @@ for (const fixtureInfo of fixtures) {
         expect(await frame.evaluate(() => window.__viewProbeInstance === window.EJS_emulator)).toBe(true);
       }
     }
+
+    const shellColor = page.getByTestId("console-shell-color");
+    const classicColor = await shellColor.inputValue();
+    expect(classicColor).toBe(({ gb: "classic", gbc: "teal", gba: "indigo", nds: "silver", n64: "gray" })[fixtureInfo.console]);
+    const shell = page.locator(`[data-console-shell='${fixtureInfo.console}']`);
+    const defaultBodyColor = await shell.evaluate((element) => getComputedStyle(element).getPropertyValue("--device-body").trim());
+    await shellColor.selectOption({ index: 1 });
+    const selectedShellColor = await shellColor.inputValue();
+    await expect(shell).toHaveAttribute("data-shell-color", selectedShellColor);
+    const alternateBodyColor = await shell.evaluate((element) => getComputedStyle(element).getPropertyValue("--device-body").trim());
+    expect(alternateBodyColor).not.toBe(defaultBodyColor);
+    expect(downloadCount).toBe(1);
+    expect(await frame.evaluate(() => window.__viewProbeInstance === window.EJS_emulator)).toBe(true);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    expect(await shell.evaluate((element) => getComputedStyle(element).getPropertyValue("--device-body").trim())).toBe(alternateBodyColor);
+    await shell.screenshot({ path: testInfo.outputPath(`${fixtureInfo.console}-hardware-alternate-color-${selectedShellColor}.png`) });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Solo juego", exact: true }).click();
@@ -75,6 +121,7 @@ for (const fixtureInfo of fixtures) {
     expect(await frameElement.evaluate((element) => element === element.ownerDocument.querySelector("iframe[title]") && element.isConnected)).toBe(true);
     expect(await frameElement.evaluate((element) => element.getAttribute("src"))).toContain("player-frame.html");
     expect(await page.evaluate((consoleName) => localStorage.getItem(`pixzer:player-view:local-controls-test-user:${consoleName}`), fixtureInfo.console)).toBe("solo");
+    expect(await page.evaluate((consoleName) => localStorage.getItem(`pixzer:console-shell-color:local-controls-test-user:${consoleName}`), fixtureInfo.console)).toBe(selectedShellColor);
 
     for (const width of [320, 375, 390, 1440]) {
       await page.setViewportSize({ width, height: width < 600 ? 844 : 960 });
@@ -83,6 +130,7 @@ for (const fixtureInfo of fixtures) {
       expect(bounds).toBeTruthy();
       expect(pageWidth, `${fixtureInfo.console} solo view overflow at ${width}px`).toBeLessThanOrEqual(width);
       expect(Math.abs(bounds.width / bounds.height - fixtureInfo.ratio), `${fixtureInfo.console} solo ratio at ${width}px`).toBeLessThan(0.03);
+      await page.locator("[data-console-shell='solo']").screenshot({ path: testInfo.outputPath(`${fixtureInfo.console}-hardware-solo-${width}.png`) });
       if (width === 390 || width === 1440) {
         for (const theme of ["light", "dark"]) {
           await page.emulateMedia({ colorScheme: theme });
@@ -129,5 +177,7 @@ for (const fixtureInfo of fixtures) {
     await expect(page.getByRole("button", { name: "Solo juego", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expect(page.locator(`[data-console-shell='${fixtureInfo.console}']`)).toBeVisible();
     expect(await page.evaluate((consoleName) => localStorage.getItem(`pixzer:player-view:local-controls-test-user:${consoleName}`), fixtureInfo.console)).toBe("full");
+    await expect(page.getByTestId("console-shell-color")).toHaveValue(selectedShellColor);
+    expect(downloadCount).toBe(2);
   });
 }

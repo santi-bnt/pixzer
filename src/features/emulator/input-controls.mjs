@@ -39,6 +39,14 @@ const DEFINITIONS = {
   ],
 };
 
+const GAMEPAD_DEFAULTS = {
+  gb: { a: 0, b: 1, select: 8, start: 9, up: 12, down: 13, left: 14, right: 15 },
+  gbc: { a: 0, b: 1, select: 8, start: 9, up: 12, down: 13, left: 14, right: 15 },
+  gba: { a: 0, b: 1, select: 8, start: 9, up: 12, down: 13, left: 14, right: 15, l: 4, r: 5 },
+  nds: { a: 0, b: 1, x: 3, y: 2, select: 8, start: 9, up: 12, down: 13, left: 14, right: 15, l: 4, r: 5 },
+  n64: { a: 0, b: 1, start: 9, up: 12, down: 13, left: 14, right: 15, l: 4, r: 5, z: 6, cUp: 3, cDown: 0, cLeft: 2, cRight: 1 },
+};
+
 const ALLOWED_CODES = new Set([
   "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "ShiftLeft", "ShiftRight",
   ...Array.from({ length: 26 }, (_, index) => `Key${String.fromCharCode(65 + index)}`),
@@ -67,6 +75,34 @@ export function controlPreferenceStorageKey(userId, consoleId) {
   if (typeof userId !== "string" || userId.length === 0 || !Object.hasOwn(DEFINITIONS, consoleId))
     throw new TypeError("invalid-control-preference-scope");
   return `pixzer:player-controls:${userId}:${consoleId}`;
+}
+
+export function gamepadPreferenceStorageKey(userId, consoleId) {
+  if (typeof userId !== "string" || userId.length === 0 || !Object.hasOwn(GAMEPAD_DEFAULTS, consoleId))
+    throw new TypeError("invalid-gamepad-preference-scope");
+  return `pixzer:player-gamepad:${userId}:${consoleId}`;
+}
+
+export function getDefaultGamepadBindings(consoleId) {
+  const value = GAMEPAD_DEFAULTS[consoleId];
+  if (!value) throw new TypeError("invalid-gamepad-console");
+  return { ...value };
+}
+
+export function normalizeGamepadBindings(consoleId, value) {
+  const defaults = getDefaultGamepadBindings(consoleId);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return defaults;
+  const result = {};
+  const occupied = new Set();
+  for (const action of Object.keys(defaults)) {
+    const requested = value[action];
+    let index = Number.isInteger(requested) && requested >= 0 && requested <= 31 ? requested : defaults[action];
+    if (occupied.has(index)) index = defaults[action];
+    if (occupied.has(index)) index = Array.from({ length: 32 }, (_, candidate) => candidate).find((candidate) => !occupied.has(candidate)) ?? index;
+    result[action] = index;
+    occupied.add(index);
+  }
+  return result;
 }
 
 export function controllerPlayerStorageKey(userId, gameId) {

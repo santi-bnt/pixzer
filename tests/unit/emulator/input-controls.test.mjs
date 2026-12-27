@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getConsoleActions, getDefaultKeyboardBindings, normalizeKeyboardBindings, rebindKeyboardAction, displayInputValue, controlPreferenceStorageKey, controllerPlayerStorageKey, playerViewStorageKey, normalizePlayerView, normalizeControllerPlayerIndexes, actionForKeyboardCode, actionInputIndex } from "../../../src/features/emulator/input-controls.mjs";
+import { getConsoleActions, getDefaultKeyboardBindings, normalizeKeyboardBindings, rebindKeyboardAction, displayInputValue, controlPreferenceStorageKey, gamepadPreferenceStorageKey, getDefaultGamepadBindings, normalizeGamepadBindings, controllerPlayerStorageKey, playerViewStorageKey, normalizePlayerView, normalizeControllerPlayerIndexes, actionForKeyboardCode, actionInputIndex } from "../../../src/features/emulator/input-controls.mjs";
 
 test("per-console bindings use EmulatorJS 4.2.3 action indexes and requested GB defaults", () => {
   const gb = getConsoleActions("gb");
@@ -62,6 +62,12 @@ test("stored bindings are constrained to known unique actions and values", () =>
   assert.notEqual(result.a, result.b);
   assert.equal("unknown" in result, false);
   assert.equal(result.up, "ArrowUp");
+});
+
+test("Game Boy gamepad profile maps standard controls and is scoped to account and console", () => {
+  assert.deepEqual(getDefaultGamepadBindings("gb"), { a: 0, b: 1, select: 8, start: 9, up: 12, down: 13, left: 14, right: 15 });
+  assert.equal(gamepadPreferenceStorageKey("user-1", "gb"), "pixzer:player-gamepad:user-1:gb");
+  assert.deepEqual(normalizeGamepadBindings("gb", { a: 7, b: 7 }), { a: 7, b: 1, select: 8, start: 9, up: 12, down: 13, left: 14, right: 15 });
 });
 
 test("digital and analog button values use EmulatorJS's documented input API convention", () => {

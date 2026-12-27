@@ -1,0 +1,905 @@
+.device {
+  --device-body: #c5c2b8;
+  --device-highlight: #e5e2d8;
+  --device-shadow: #827f77;
+  position: relative;
+  isolation: isolate;
+  margin-inline: auto;
+  color: #252629;
+  background: linear-gradient(115deg, var(--device-highlight) 0%, var(--device-body) 21%, var(--device-body) 75%, var(--device-shadow) 100%);
+  border: 1px solid color-mix(in srgb, var(--device-shadow) 70%, #161616);
+  box-shadow: inset 2px 2px 2px #ffffff72, inset -3px -5px 7px #00000030, 0 24px 54px -28px #000b;
+}
+.device :global(button) { -webkit-tap-highlight-color: transparent; }
+.artwork { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.photoDmg { width: min(100%, 470px); aspect-ratio: 2107 / 3614; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; box-shadow: 0 24px 54px -28px #000b; }
+.gbSkinPhotoSlot { position:absolute; z-index:0; inset:0; pointer-events:none; }
+.gbSkinControls { position:absolute; z-index:4; inset:0; }
+.photoControlsLayer { position:absolute; inset:0; z-index:4; }
+.gbSkinHidden { display:none!important; }
+.modernDevice { --modern-case: #20242b; --modern-accent: #e14b50; position:relative; isolation:isolate; width:100%; height:100%; min-width:0; min-height:0; margin:0; overflow:hidden; color:#f2f1ec; background:#08090b; }
+.modernDevice::before { content:none; }
+.modernDisplayFrame { position:absolute; z-index:1; overflow:hidden; width:min(88vw,39.1dvh * 10 / 9); aspect-ratio:10 / 9; height:auto; border:1px solid #303239; border-radius:clamp(5px,1.4vw,14px); background:#050605; box-shadow:0 0 0 1px #ffffff0b; }
+.modernDisplayFrame iframe { display:block; width:100%; height:100%; max-width:none!important; border:0; image-rendering:pixelated; }
+.modernMark { position:absolute; left:50%; top:48.2%; z-index:1; display:flex; align-items:center; gap:7px; transform:translateX(-50%); color:#aeb2bb; font:750 12px/1 system-ui,sans-serif; letter-spacing:.12em; }
+.modernMark i { color:#707682; font:600 7px/1 system-ui,sans-serif; letter-spacing:.17em; }
+.modernControls { position:absolute; z-index:3; inset:0; }
+.modernHit { position:absolute; display:block; touch-action:none; }
+.modernVisual { position:absolute; display:block; }
+.modernVisual > .controlWrap { width:100%; height:100%; }
+.button_modernDpad { width:100%; height:100%; border:0; border-radius:0; background:transparent; box-shadow:none; color:#f1f2f4; font:600 clamp(17px,4.5vw,24px)/1 system-ui,sans-serif; }
+.button_modernFace { width:86%; height:86%; aspect-ratio:1; border:1px solid color-mix(in srgb,var(--modern-accent,#d83d45) 65%,white); border-radius:50%; background:var(--modern-accent,#d83d45); box-shadow:none; color:white; font:750 clamp(12px,3vw,17px)/1 system-ui,sans-serif; }
+.modernVisual:has(.button_modernFace:first-child) .button_modernFace { border-color:#bec4cc; background:#757f8b; }
+.button_modernUtility { width:78%; height:52%; min-height:18px; border:1px solid #555a63; border-radius:999px; background:#16191e; box-shadow:none; color:#b8bbc1; font:600 8px/1 system-ui,sans-serif; letter-spacing:.12em; }
+.button_modernDpad:active,.button_modernDpad[data-pressed="true"],.button_modernFace:active,.button_modernFace[data-pressed="true"],.button_modernUtility:active,.button_modernUtility[data-pressed="true"] { transform:translateY(2px) scale(.98); filter:brightness(.82); }
+.directionalPad { position:relative; display:block; width:100%; height:100%; aspect-ratio:1; flex:none; touch-action:none; user-select:none; -webkit-user-select:none; }
+.directionalCross { position:absolute; inset:0; pointer-events:none; }
+.directionalCross::before,.directionalCross::after { content:""; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#262a31; border:1px solid #3b4049; border-radius:5px; box-shadow:inset 0 1px #ffffff12,0 2px 3px #0005; }
+.directionalCross::before { width:34%; height:100%; }.directionalCross::after { width:100%; height:34%; }
+.directionalArm { position:absolute; z-index:1; display:grid; place-items:center; width:34%; height:34%; color:#dfe1e5; pointer-events:none; }
+.directionalArm { display:flex; flex-direction:column; gap:2px; }
+.directionalUp { left:33%; top:0; }.directionalRight { right:0; top:33%; }.directionalDown { left:33%; bottom:0; }.directionalLeft { left:0; top:33%; }
+.directionalGlyph { font:650 clamp(13px,2.6vw,19px)/1 system-ui,sans-serif; }.directionalKey { display:none; font:600 clamp(7px,.8vw,10px)/1 ui-monospace,monospace; color:#c6c9cf; }
+.directionalArm[data-pressed="true"] { color:#fff; transform:scale(.9); }.directionalArm[data-pressed="true"] .directionalCross { filter:brightness(.75); }
+.directionalCenter { position:absolute; z-index:2; left:50%; top:50%; width:24%; height:24%; transform:translate(-50%,-50%); border-radius:3px; background:#262a31; pointer-events:none; }
+.directionalModern { position:absolute; left:7%; top:60%; width:36%; height:auto; aspect-ratio:1; }
+.directionalModern .directionalCross::before,.directionalModern .directionalCross::after { background:#262a31; border:0; border-radius:3px; box-shadow:none; }
+.directionalModern .directionalArm { color:#f0f1f4; }
+.directionalPhoto .directionalCross::before,.directionalPhoto .directionalCross::after { background:#171817; border-color:#090a09; box-shadow:inset 1px 1px #ffffff20,0 2px 2px #0008; }
+.directionalPhoto .directionalArm { color:#c5c4bf; }
+.directionalTransparent { position:absolute; left:4%; bottom:7%; width:clamp(84px,20vw,128px); height:auto; aspect-ratio:1; }
+.directionalTransparent .directionalCross::before,.directionalTransparent .directionalCross::after { background:#ffffffd9; border:0; border-radius:4px; box-shadow:0 1px 3px #0006; }
+.directionalTransparent .directionalArm { color:#24262b; }
+.directionalTouch { width:clamp(104px,27vw,148px); height:auto; aspect-ratio:1; }
+.directionalTouch .directionalCross::before,.directionalTouch .directionalCross::after { background:#1b1d21; border-color:#090a0b; }
+.photoDpad .directionalPad { width:100%; height:100%; }
+.modernActionButtons { position:absolute; right:6%; top:59%; display:grid; width:35%; height:27%; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; align-items:center; justify-items:center; }
+.modernActionButtons .modernHit { position:relative; inset:auto!important; width:clamp(42px,12vw,64px); height:clamp(42px,12vw,64px); }
+.modernActionButtons .modernHit:nth-child(3),.modernActionButtons .modernHit:nth-child(4) { width:clamp(62px,17vw,88px); height:clamp(22px,4.5vw,30px); }
+.modernActionButtons .modernVisual { position:relative; width:100%; height:100%; }
+.modernActionButtons .button_modernFace { width:100%; height:100%; }
+.modernActionButtons .buttonPrint,.modernActionButtons .assignedKey { display:block; }
+.modernActionButtons .button { display:flex; flex-direction:column; justify-content:center; gap:2px; }
+.modernActionButtons .buttonPrint { font-size:clamp(11px,1.1vw,14px); }.modernActionButtons .assignedKey { font-size:clamp(8px,.7vw,10px); }
+.modernActionButtons .button_modernUtility { width:100%; height:100%; min-height:0; transform:none; border-radius:999px; font-size:clamp(7px,.65vw,9px); }
+.modernActionButtons .button_modernUtility .buttonPrint { letter-spacing:.08em; }
+.modernActionButtons .button_modernUtility:active,.modernActionButtons .button_modernUtility[data-pressed="true"] { transform:translateY(1px); }
+.transparentWrap { width:100%; max-width:1100px; margin:0 auto; }
+.transparentStage { position:relative; width:min(100vw,100dvh * 10 / 9); height:auto; aspect-ratio:10/9; overflow:hidden; margin:0; background:#050605; }
+.transparentScreen,.transparentScreen iframe { position:absolute; inset:0; display:block; width:100%; height:100%; max-width:none!important; border:0; background:#050605; image-rendering:pixelated; }
+.transparentOverlay { position:absolute; z-index:2; inset:0; transition:opacity 70ms linear; }
+.transparentOverlay[data-controls-visible="false"] { visibility:hidden; pointer-events:none; }
+.modernControls[data-controls-visible="false"],.photoControlsLayer[data-controls-visible="false"] { visibility:hidden; pointer-events:none; }
+.transparentOverlay .dpad { position:absolute; left:5%; bottom:5%; width:clamp(86px,24vw,145px); height:clamp(86px,24vw,145px); }
+.transparentOverlay .dpad::before { width:31%; height:88%; }.transparentOverlay .dpad::after { width:88%; height:31%; }
+.transparentOverlay .dpadArm { width:33%; height:33%; }.transparentOverlay .dpadUp { left:34%; top:1%; }.transparentOverlay .dpadDown { left:34%; bottom:1%; }.transparentOverlay .dpadLeft { left:1%; top:34%; }.transparentOverlay .dpadRight { right:1%; top:34%; }
+.transparentActions { position:absolute; right:5%; bottom:6%; display:flex; align-items:center; gap:clamp(12px,4vw,26px); }
+.transparentActions .controlWrap { width:clamp(52px,13vw,76px); height:clamp(52px,13vw,76px); }
+.transparentUtility { position:absolute; left:50%; bottom:1%; display:flex; gap:15px; transform:translateX(-50%); }
+.transparentUtility .controlWrap { width:58px; height:18px; }
+.modernDpadCross { position:absolute; z-index:0; pointer-events:none; left:6.5%; top:56.5%; width:37%; height:24%; }
+.modernDpadCross::before,.modernDpadCross::after { content:""; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#23262c; border:1px solid #383b43; }
+.modernDpadCross::before { width:34%; height:100%; border-radius:7px; }
+.modernDpadCross::after { width:100%; height:34%; border-radius:7px; }
+.skinStage { position:absolute; inset:0; display:grid; place-items:center; }
+.transparentStage .transparentOverlay .dpad { background:transparent; box-shadow:none; }
+.transparentStage .transparentOverlay .dpad::before,.transparentStage .transparentOverlay .dpad::after { background:#ffffffdf; border-radius:4px; box-shadow:0 1px 4px #0005; }
+.transparentStage .transparentOverlay .button_modernFace { border-color:#ffffffcf; background:#e14b50e6; box-shadow:none; }
+.transparentSettings { display:flex; justify-content:center; align-items:center; gap:12px; margin:7px auto 0; color:var(--color-text-secondary); font-size:12px; }
+.transparentSettings input { width:130px; accent-color:var(--accent); }.transparentSettings button { padding:4px 8px; border:1px solid var(--border); border-radius:8px; background:var(--surface); }
+.dmgPhoto { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; pointer-events: none; }
+.photoDmgIllustrated .dmgPhoto { filter: grayscale(.58) contrast(1.04) brightness(1.03); }
+.illustratedTint { position: absolute; z-index: 1; inset: 1.5% 1.2%; background: var(--photo-case-color); opacity: .3; mix-blend-mode: color; pointer-events: none; }
+.photoScreen { position: absolute; z-index: 2; left: 23.55%; top: 14.1%; width: 52.9%; height: 28.35%; overflow: hidden; background: #050605; box-shadow: 0 0 0 1px #111, 0 0 0 3px #28272b; }
+.photoScreen iframe { display: block; width: 100%; height: 100%; max-width: none !important; border: 0; image-rendering: pixelated; }
+.photoPowerLed { position: absolute; z-index: 3; left: 14.35%; top: 23.35%; width: 1.7%; aspect-ratio: 1; border-radius: 50%; background: #34312f; box-shadow: inset 0 0 2px #000; pointer-events: none; }
+.photoPowerLedOn { background: #d3312b; box-shadow: 0 0 5px 2px #e54335a8, inset 0 0 2px #fff8; }
+.photoDpad { position: absolute; z-index: 4; left: 9%; top: 69.5%; width: 25.5%; height: 16%; }
+.photoDpadGrid { display: grid; width: 100%; height: 100%; grid-template: repeat(3, 1fr) / repeat(3, 1fr); }
+.photoDpadCell { min-width: 0; min-height: 0; }
+.photoDpadCell .controlWrap { display: block; width: 100%; height: 100%; }
+.photoControl { position: absolute; z-index: 4; display: block; }
+.photoControl .controlWrap { display:flex; width:100%; height:100%; }
+.photoButton { width: 100%; height: 100%; border-radius: 50%; color: transparent; background: transparent; box-shadow: none; transition: transform 65ms ease-out, background-color 65ms ease-out, box-shadow 65ms ease-out; }
+.photoButton .buttonPrint, .photoButton + kbd { opacity: 0; }
+.photoButton[data-pressed="true"] { transform: translateY(1.5px); background: #1b1b1b35; box-shadow: inset 0 2px 5px #0008, 0 0 0 1px #fff3; filter: none; }
+.photoDpad .photoButton { border-radius: 4px; }
+.photoDpad:has(.dpadArm button[data-pressed="true"]) { filter: drop-shadow(0 1px 1px #0007); }
+.photoDpadCell button { width: 100%; height: 100%; }
+.photoDpadCell:has(button[data-pressed="true"]) { transform: scale(.96); }
+.photoDmg .photoButton:focus-visible { outline: 2px solid #cf3038; outline-offset: 1px; }
+.photoDmg .keyBadge { display: none; }
+.photoDmgSolo { width: 100%; max-width: 900px; aspect-ratio: auto; overflow: visible; background: transparent; box-shadow: none; }
+.photoDmgSolo .gbSkinControls { position:relative; inset:auto; width:100%; }
+.photoDmgSolo .touchPanelPortable { display:flex; }
+.photoDmgTransparent { width:100%; max-width:none; aspect-ratio:auto!important; overflow:visible; background:transparent; box-shadow:none; }
+.photoDmgSolo .dmgPhoto, .photoDmgSolo .illustratedTint, .photoDmgSolo .photoPowerLed, .photoDmgSolo .photoDpad, .photoDmgSolo .photoControl { display: none; }
+.photoDmgSolo .photoScreen { position: relative; left: auto; top: auto; width: min(100%, 800px); height: auto; aspect-ratio: 10 / 9; margin-inline: auto; overflow: hidden; box-shadow: none; }
+.photoDmgSolo + .touchPanelPortable { display: flex; }
+.gbTop, .gbcTop { z-index: 1; }
+.dmgPrint { position: relative; z-index: 1; }
+.device_gb, .device_gbc {
+  width: min(100%, 330px);
+  min-height: 570px;
+  padding: 30px 26px 35px;
+  border-radius: 7.5% 6.5% 14% 6.5% / 4% 3% 11% 3%;
+}
+.device_gb { border-bottom-right-radius: 19% 12%; }
+.device_gbc { border-radius: 10% 10% 13% 10% / 6% 6% 9% 6%; }
+.gbTop, .gbcTop { height: 27px; position: relative; }
+.gbPowerRail { position: absolute; left: 3%; top: 1px; width: 55%; height: 9px; border: 1px solid #66645d; border-radius: 6px; background: linear-gradient(#77766e, #d5d3c9); box-shadow: inset 0 1px 2px #3338; }
+.battery { position: absolute; left: 2%; top: 14px; display: flex; align-items: center; gap: 4px; color: #5b544b; font: 600 6px/1 Arial, sans-serif; letter-spacing: .06em; }
+.battery i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #ce2e32; box-shadow: 0 0 4px #e22; }
+.brand { position: absolute; z-index: 3; left: 50%; bottom: 3px; transform: translateX(-50%); color: #4c4a46; font: 700 italic 11px/1 Arial, sans-serif; letter-spacing: .04em; text-shadow: 0 1px #fff8; white-space: nowrap; }
+.gbcTop .brand { bottom: 2px; color: #f1eee5; text-shadow: 0 1px #111; font-style: normal; letter-spacing: .13em; }
+.gbcTop .battery { top: 5px; }
+.screenBezel { position: relative; z-index: 1; padding: 18px 15px 15px; border-radius: 11px 11px 7px 7px; background: linear-gradient(135deg, #51514c, #252622 30%, #353631); box-shadow: inset 0 2px 4px #000b, 0 1px 0 #fff6; }
+.device_gbc .screenBezel { padding: 18px 18px 20px; border-radius: 12px 12px 8px 8px; background: #17191a; box-shadow: inset 0 2px 7px #000, 0 1px 0 #ffffff65; }
+.screenContent { overflow: hidden; width: 100%; border: 3px solid #151610; background: #050605; box-shadow: 0 0 0 1px #787970, inset 0 0 8px #000; }
+.screenContent iframe { display: block; width: 100%; height: auto; border: 0; image-rendering: pixelated; }
+.dmgPrint { margin: 6px 0 0; text-align: center; color: #45433e; font: 700 6px/1.2 Arial, sans-serif; letter-spacing: .13em; }
+.gbDpad, .gbcDpad, .gbaDpad, .dsDpad { position: absolute; z-index: 4; }
+.gbDpad { left: 9%; top: 59%; }
+.gbcDpad { left: 9%; top: 57%; }
+.dpad { position: relative; width: 108px; height: 108px; border-radius: 50%; background: radial-gradient(circle at 39% 30%, #30312f, #111211 76%); box-shadow: inset 1px 1px 2px #ffffff2e, inset -2px -3px 5px #000b, 0 3px 3px #0004; }
+.dpad::before, .dpad::after { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); background: linear-gradient(90deg,#131413,#292a28 48%,#151615); box-shadow: inset 1px 1px 1px #ffffff1a, 0 2px 2px #0007; }
+.dpad::before { width: 34px; height: 94px; border-radius: 4px; }
+.dpad::after { width: 94px; height: 34px; border-radius: 4px; }
+.dpadArm { position: absolute; z-index: 2; width: 35px; height: 36px; }
+.dpadUp { left: 36px; top: 4px; }.dpadDown { left: 36px; bottom: 4px; }.dpadLeft { left: 4px; top: 36px; }.dpadRight { right: 4px; top: 36px; }
+.controlWrap { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+.button { position: relative; display: grid; place-items: center; padding: 0; color: inherit; border: 0; background: transparent; cursor: pointer; touch-action: none; user-select: none; outline-offset: 3px; }
+.button:focus-visible { outline: 3px solid #cf3038; }
+.button:active, .button[data-pressed="true"] { transform: translateY(2px); filter: brightness(.86); }
+.button_dpad { width: 100%; height: 100%; color: #85867f; font: 13px/1 Arial,sans-serif; }
+.buttonPrint { position: relative; z-index: 1; pointer-events: none; }
+.assignedKey { display:none; position:relative; z-index:2; max-width:100%; overflow:hidden; color:inherit; font:700 clamp(10px,2.8vw,16px)/1 system-ui,sans-serif; letter-spacing:0; text-overflow:clip; white-space:nowrap; pointer-events:none; }
+.keyBadge { position: absolute; z-index: 5; right: -8px; bottom: -7px; min-width: 15px; padding: 1px 3px; border: 1px solid #5b5b57; border-radius: 3px; background: #f4f0e5; color: #292925; box-shadow: 0 1px 2px #0005; font: 600 8px/1.2 ui-monospace,monospace; text-align: center; white-space: nowrap; pointer-events: none; }
+.dpadArm .keyBadge { right: -2px; bottom: 0; min-width: 12px; padding-inline: 1px; font-size: 7px; }
+.gbFace, .gbcFace { position: absolute; z-index: 4; right: 8%; top: 61%; display: flex; align-items: center; gap: 19px; transform: rotate(-27deg); }
+.button_magenta, .button_gbcFace { width: 51px; height: 51px; border-radius: 50%; color: #fff8f7; background: radial-gradient(circle at 33% 24%, #e4749d, #b52663 64%, #71183e); box-shadow: inset 2px 2px 3px #ffbecb88, inset -2px -4px 4px #4b0a29a8, 0 4px 4px #0007; font: 700 13px/1 Arial,sans-serif; }
+.button_gbcFace { background: radial-gradient(circle at 33% 24%, #5a4d70, #362a50 65%, #21172f); }
+.button_magenta .buttonPrint, .button_gbcFace .buttonPrint { transform: rotate(27deg); }
+.gbUtility, .gbcUtility, .gbaUtility, .dsUtility { position: absolute; z-index: 4; left: 50%; display: flex; align-items: center; gap: 21px; transform: translateX(-50%); }
+.gbUtility { bottom: 12%; }.gbcUtility { bottom: 12%; }.gbaUtility { bottom: 14%; }.dsUtility { left: auto; right: 0; bottom: 16%; flex-direction: column; gap: 7px; transform: none; }
+.button_utility { width: 73px; height: 18px; padding: 1px 7px; transform: rotate(-25deg); border: 1px solid #66645e; border-radius: 10px; background: linear-gradient(#83827a,#53534e 55%,#343531); color: #efeee9; box-shadow: inset 0 1px 2px #fff6, 0 2px 2px #0007; font: 700 7px/1 Arial,sans-serif; letter-spacing: .07em; }
+.button_utility:active, .button_utility[data-pressed="true"] { transform: rotate(-25deg) translateY(2px); }
+.button_utility .buttonPrint { transform: rotate(25deg); }
+.speaker { position: absolute; z-index: 3; right: 7%; bottom: 6%; display: grid; grid-template-columns: repeat(5,4px); gap: 5px; transform: rotate(-30deg); }
+.speaker i { display: block; width: 4px; height: 4px; border-radius: 50%; background: #77766e; box-shadow: inset 1px 1px 1px #111, 0 1px #fff6; }
+.device_gbc .speaker i, .device_gba .speaker i { background: #55565a; box-shadow: inset 1px 1px #111, 0 1px #eee5; }
+
+.device_gba { width: min(100%, 700px); aspect-ratio: 1.88; min-height: 0; border-radius: 13% 13% 20% 20% / 22% 22% 28% 28%; padding: 28px 10% 35px; }
+.device_gba::before { content: ""; position: absolute; inset: 12% 16% 10%; z-index: -1; border-radius: 48% 48% 28% 28%; background: linear-gradient(130deg,var(--device-highlight),var(--device-body) 45%,var(--device-shadow)); box-shadow: inset 1px 2px 3px #fff5, 0 4px 5px #0003; }
+.device_gba .brand { top: 12px; bottom: auto; color: #deddeb; }
+.device_gba .screenBezel { width: 52%; margin: 0 auto; padding: 9px; border-radius: 12px; background: linear-gradient(135deg,#1a1c25,#343746 50%,#11131a); }
+.device_gba .screenContent { border: 2px solid #101118; }
+.gbaShoulders { position: absolute; z-index: 5; inset: 3% 5% auto; display: flex; justify-content: space-between; }
+.button_shoulder { width: 74px; height: 16px; border: 1px solid #303350; border-radius: 12px 12px 5px 5px; background: linear-gradient(#767da9,#383d70 58%,#25294f); color: #fff; box-shadow: inset 0 1px #ffffff64,0 2px 2px #0007; font: 700 8px/1 Arial,sans-serif; }
+.gbaDpad { left: 7%; top: 48%; }
+.gbaFace { position: absolute; z-index: 4; right: 9%; top: 49%; display: flex; align-items: center; gap: 17px; transform: rotate(-26deg); }
+.button_gbaFace { width: 47px; height: 47px; border-radius: 50%; border: 1px solid #292d62; background: radial-gradient(circle at 32% 25%,#777dc0,#41477e 65%,#282e63); color: #fff; box-shadow: inset 2px 2px 4px #fff6,inset -2px -3px 4px #171a46,0 3px 4px #0007; font: 700 13px Arial,sans-serif; }
+.button_gbaFace .buttonPrint { transform: rotate(26deg); }
+.gbaUtility { bottom: 13%; gap: 25px; }
+.device_gba .button_utility { width: 70px; height: 17px; }
+.device_gba .speaker { left: 50%; right: auto; bottom: 6%; transform: translateX(-50%); grid-template-columns: repeat(7,4px); }
+
+.device_nds { width: min(100%, 470px); aspect-ratio: .91; padding: 14px 18px; border-radius: 21px; background: linear-gradient(135deg,#f6f7f5 0%,var(--device-body) 45%,var(--device-shadow)); }
+.device_nds::before { content: ""; position: absolute; z-index: 3; top: 49%; left: 1%; right: 1%; height: 13px; border: 1px solid #777a7b; border-radius: 6px; background: linear-gradient(#74787b,#d5d7d5 40%,#8f9395); box-shadow: 0 2px 4px #0005,inset 0 1px #ffffffb0; pointer-events:none; }
+.device_nds .brand { top: 4%; bottom: auto; color: #555b5e; }
+.device_nds .screenBezel { position: absolute; inset: 3% 0 3%; z-index: 2; padding: 0; border: 0; background: transparent; box-shadow: none; pointer-events: none; }
+.device_nds .screenContent { position: absolute; left: 21%; top: 9%; width: 58%; height: auto; aspect-ratio: 2/3; border: 0; box-shadow: none; background: transparent; pointer-events: auto; }
+.device_nds .screenContent iframe { width: 100%; height: 100%; max-width: none !important; object-fit: contain; }
+.dsHinge { display: none; }
+.dsSpeakers { position: absolute; z-index: 3; top: 46%; left: 14%; right: 14%; display: flex; justify-content: space-between; }
+.dsSpeakers i { width: 30px; height: 3px; border-radius: 3px; background: #777b7d; box-shadow: 0 1px #fff9; }
+.dsDpad { left: 3.5%; top: 61%; z-index: 4; transform: scale(.56); transform-origin: left top; }
+.device_nds .dpad { width: 95px; height: 95px; }
+.device_nds .dpad::before { height: 82px; width: 30px; }.device_nds .dpad::after { width: 82px; height: 30px; }
+.device_nds .dpadArm { width: 31px; height: 31px; }.device_nds .dpadUp { left: 32px; top: 3px; }.device_nds .dpadDown { left: 32px; bottom: 3px; }.device_nds .dpadLeft { left: 3px; top: 32px; }.device_nds .dpadRight { right: 3px; top: 32px; }
+.dsFace { position: absolute; z-index: 4; top: 60%; right: 2%; display: grid; width: 80px; height: 76px; grid-template-columns: 1fr 1fr; place-items: center; transform: scale(.68); transform-origin: top right; }
+.button_dsFace { width: 34px; height: 34px; border-radius: 50%; border: 1px solid #5e6264; background: radial-gradient(circle at 30% 25%,#fafaf8,#c4c7c5 72%,#8e9292); box-shadow: inset 1px 1px #fff,0 2px 2px #0006; color: #45484a; font: 700 10px Arial,sans-serif; }
+.dsShoulders { position: absolute; z-index: 4; left: 3%; right: 3%; top: 0; display: flex; justify-content: space-between; }
+.dsUtility { bottom: 16%; gap: 7px; }
+.dsFace .keyBadge { right: 2px; bottom: 2px; min-width: 11px; padding: 0 2px; font-size: 6px; }
+.dsUtility .keyBadge { right: auto; left: -5px; bottom: -4px; min-width: 11px; padding: 0 2px; font-size: 6px; }
+.device_nds .button_utility { width: 52px; height: 14px; font-size: 6px; }
+.device_nds .button_utility, .device_nds .button_utility:active, .device_nds .button_utility[data-pressed="true"] { transform: none; }
+.device_nds .button_utility:active, .device_nds .button_utility[data-pressed="true"] { transform: translateY(2px); }
+.device_nds .button_utility .buttonPrint { transform: none; }
+
+.controlWrap { min-width: 0; }
+.button_n64Dpad { width: 30px; height: 30px; border-radius: 4px; color: #525453; background: linear-gradient(145deg,#d8d9d5,#979a99); box-shadow: inset 1px 1px #fff9,0 2px 2px #0006; font-size: 11px; }
+.button_n64A, .button_n64B, .button_cButton { width: 39px; height: 39px; border-radius: 50%; border: 1px solid #747776; background: radial-gradient(circle at 30% 22%,#e9eae6,#b6b9b6 70%,#868a88); color: #45494a; box-shadow: inset 1px 1px #ffffffbc,0 2px 2px #0006; font: 700 9px Arial,sans-serif; }
+.button_n64A { width: 47px; height: 47px; color: white; background: radial-gradient(circle at 30% 24%,#4ba5eb,#1764bf 68%,#0e458b); }
+.button_n64B { width: 38px; height: 38px; color: white; background: radial-gradient(circle at 30% 24%,#60bf5a,#258639 67%,#185622); }
+.button_cButton { width: 31px; height: 31px; color: #594d21; background: radial-gradient(circle at 30% 23%,#fff17f,#e0bd25 70%,#a18112); font-size: 7px; }
+.button_trigger { width: 58px; height: 15px; border: 1px solid #707271; border-radius: 9px 9px 4px 4px; background: linear-gradient(#e6e7e3,#aeb0ad); box-shadow: inset 0 1px #fff,0 2px 2px #0005; color: #4c4e4d; font: 700 8px Arial,sans-serif; }
+.n64Screen { width: min(100%,850px,calc(58vh * 4 / 3)); margin: 0 auto 15px; padding: 9px; border-radius: 9px; border: 1px solid #424242; background: linear-gradient(#252525,#080808); box-shadow: 0 10px 28px #0008; }
+.device_n64 { background: transparent; border: 0; box-shadow: none; }
+.n64Controller { position: relative; width: min(100%,560px); aspect-ratio: 5/3; margin: 0 auto; color: #343635; }
+.n64Body { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 6px 5px #0005); }
+.n64Left { position: absolute; left: 5%; top: 32%; width: 115px; height: 115px; display: grid; place-items: center; }
+.n64Left .dpad { transform: scale(.72); transform-origin: center; }
+.n64Stick { position: absolute; left: 39%; top: 58%; width: 62px; }
+.analogBase { position: relative; width: 59px; height: 59px; border: 5px solid #858783; border-radius: 50%; background: radial-gradient(circle,#aeb0ac,#737672 70%,#555854); box-shadow: inset 0 2px 4px #0008,0 2px 2px #fff7; touch-action: none; }
+.analogBall { position: absolute; left: 50%; top: 50%; width: 29px; height: 29px; border: 1px solid #656762; border-radius: 50%; background: radial-gradient(circle at 30% 24%,#f4f4ef,#babcb7 70%,#777a74); box-shadow: 0 2px 3px #0006; }
+.axisKey { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); color: #434543; font: 600 7px/1.4 ui-monospace,monospace; white-space: nowrap; }
+.n64Start { position: absolute; left: 50%; top: 37%; transform: translateX(-50%); }.n64Start .button { width: 49px; height: 18px; border: 1px solid #8a282b; border-radius: 6px; background: linear-gradient(#ef6964,#bd2d31 65%,#832124); color: white; font: 700 8px Arial,sans-serif; box-shadow: 0 2px 2px #0006; }
+.n64FaceA { position: absolute; left: 75%; top: 47%; }.n64FaceB { position: absolute; left: 68%; top: 62%; }
+.n64C { position: absolute; left: 80%; top: 67%; transform: scale(.76); transform-origin: top left; }
+.cButtons { display: grid; width: 91px; height: 88px; grid-template: repeat(3,1fr)/repeat(3,1fr); place-items: center; }
+.n64L { position: absolute; left: 15%; top: 7%; }.n64R { position: absolute; right: 15%; top: 7%; }.n64Z { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); }
+.button_start { width: 49px; height: 18px; border: 1px solid #8a282b; border-radius: 6px; background: linear-gradient(#ef6964,#bd2d31 65%,#832124); color: #fff; font: 700 8px Arial,sans-serif; box-shadow: 0 2px 2px #0006; }
+.touchPanel { position: relative; display: flex; width: min(100%,640px); min-height: 150px; align-items: center; justify-content: space-around; flex-wrap: wrap; gap: 22px; margin: 12px auto 0; padding: 16px 12px 22px; border: 1px solid #aaa; border-radius: 18px; background: linear-gradient(135deg,#e4e4df,#c4c5be 60%,#a4a59e); box-shadow: inset 1px 1px #fff,0 6px 14px #0003; }
+.touchPanelPortable { display:none; }
+.touchActions { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:12px; }
+.touchPanel .dpad { transform: scale(.8); }
+.touchPanel .keyBadge { display:none; }
+.touchShoulders { display:flex; gap:16px; }
+
+.solo { width: 100%; min-height: 0; aspect-ratio: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.solo::before, .solo > :not(.screenBezel):not(.n64Screen) { display: none !important; }
+.solo .screenBezel, .solo .n64Screen { width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.solo .screenContent { width: 100%; border: 0; }
+.solo .screenContent iframe { width: 100%; }
+.solo.device_nds { aspect-ratio: auto; min-height: 0; }.solo.device_nds .screenBezel { position: relative; inset: auto; }.solo.device_nds .screenContent { position: relative; inset: auto; width: min(100%,44vh); height: auto; aspect-ratio: 2/3; margin-inline: auto; }.solo.device_nds .screenContent iframe { height: 100%; }
+.solo.device_n64 .n64Screen { width: min(100%,calc(58vh * 4 / 3)); }
+.solo ~ .touchPanel { display:flex; }
+
+@media (max-width: 600px) {
+  /* Keyboard hints are for desktop use; hide them on narrow touch-first layouts
+     so the physical controls stay clean and their labels never collide. */
+  .device .keyBadge { display: none; }
+  .modernDevice .keyBadge, .transparentStage .keyBadge { display:none; }
+  .device_gb, .device_gbc { width: min(100%, 310px); min-height: 536px; padding: 26px 23px 32px; }
+  .photoDmg { width: min(100%, 420px); min-height: 0; padding: 0; }
+  .modernDevice { width:min(100%,calc(72vh * 390 / 700)); border-radius:26px; }
+  .dpad { transform: scale(.91); transform-origin: top left; }
+  .gbFace,.gbcFace { right: 6%; gap: 13px; }
+  .device_gba { min-height: 0; padding: 21px 8% 24px; }
+  .device_gba .screenBezel { width: 49%; }
+  .gbaDpad { left: 5%; top: 45%; transform: scale(.55); transform-origin: top left; }
+  .gbaFace { right: 5%; top: 46%; gap: 4px; transform: scale(.68) rotate(26deg); transform-origin: top right; }
+  .gbaUtility { bottom: 10%; gap: 9px; }
+  .device_gba .button_utility { width: 55px; height: 15px; font-size: 6px; }
+  .device_nds { width: min(100%, 390px); padding: 10px 10px; }
+  .device_nds .screenBezel { inset: 3% 0; }.device_nds .screenContent { left: 21%; top:9%; width:58%; height:auto; aspect-ratio:2/3; }
+  .dsDpad { left: 3%; top: 62%; transform: scale(.52); }
+  .dsFace { right: 2%; top: 61%; transform: scale(.68); transform-origin: top right; }
+  .dsUtility { bottom: 4%; right: 0; }
+  .n64Controller { width: 100%; }
+  .n64Screen { width:min(100%,calc(58vh * 4 / 3)); }
+  .n64Left { left: 6%; top: 35%; transform: scale(.78); transform-origin: top left; }
+  .n64Stick { left: 35%; top: 55%; transform: scale(.82); transform-origin: top left; }
+  .n64FaceA { left: 72%; top: 43%; transform: scale(.83); transform-origin: top left; }
+  .n64FaceB { left: 65%; top: 60%; transform: scale(.83); transform-origin: top left; }
+  .n64C { left: 79%; top: 64%; transform: scale(.62); transform-origin: top left; }
+}
+@media (orientation: landscape) {
+  .transparentOverlay .dpad { left:2%; top:50%; bottom:auto; transform:translateY(-50%); }
+  .transparentActions { right:2%; top:50%; bottom:auto; transform:translateY(-50%); }
+  .transparentUtility { left:50%; bottom:2%; }
+}
+.modernDevice,.transparentStage,.photoDmg { position:fixed; z-index:30; inset:0; display:grid; width:100vw; height:100dvh; min-height:0; place-items:center; margin:0; overflow:hidden; border:0; border-radius:0; background:#08090b; box-shadow:none; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.skinStage { position:relative; display:block; width:min(100vw,46.2dvh); height:auto; aspect-ratio:390 / 844; overflow:hidden; }
+.skinStage[data-skin-orientation="landscape"] { width:min(100vw,180dvh); height:auto; aspect-ratio:900 / 500; }
+.modernDevice .modernDisplayFrame { left:6%; top:4.5%; width:88%; height:36.5%; border:0; border-radius:8px; }
+.modernDevice .modernMark { top:48.2%; }
+.modernDevice .modernDpadCross { left:6.5%; top:56.5%; width:37%; height:24%; }
+.modernDevice .directionalModern { left:7%; top:60%; width:36%; height:auto; aspect-ratio:1; }
+.modernDevice .modernDpadCross::before { left:auto; top:auto; inset:0; transform:none; width:auto; height:auto; border:0; border-radius:0; background:#242830; clip-path:polygon(34% 0,66% 0,66% 34%,100% 34%,100% 66%,66% 66%,66% 100%,34% 100%,34% 66%,0 66%,0 34%,34% 34%); filter:drop-shadow(0 1px 1px #ffffff20) drop-shadow(0 2px 2px #0008); }
+.modernDevice .modernDpadCross::after { content:none; }
+.modernDevice[data-skin-orientation="landscape"] .modernDisplayFrame { left:25.35%; top:10%; width:49.3%; height:80%; border-radius:9px; }
+.modernDevice[data-skin-orientation="landscape"] .modernMark { display:none; }
+.modernDevice[data-skin-orientation="landscape"] .modernDpadCross { left:1.5%; top:37%; width:22%; height:28%; }
+.modernDevice[data-skin-orientation="landscape"] .directionalModern { left:1.5%; top:31%; width:21%; height:auto; aspect-ratio:1; }
+.modernDevice[data-skin-orientation="landscape"] .modernActionButtons { left:auto; right:1.5%; top:31%; width:21%; height:38%; }
+.modernDevice[data-skin-orientation="landscape"] .button_modernFace { width:100%; height:100%; }
+.modernDevice .button_modernDpad { width:100%; height:100%; }
+.modernDevice .keyBadge,.transparentStage .keyBadge { display:none; }
+.photoDmg { aspect-ratio:auto; max-width:none; }
+.photoDmg .skinStage { width:min(100vw,calc(58.2dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))); height:auto; aspect-ratio:2107 / 3614; }
+.photoDmg .dmgPhoto { object-fit:fill; }
+.photoDmgSolo .skinStage { width:min(100vw,111.1dvh); height:auto; aspect-ratio:10 / 9; }
+.photoDmgSolo .photoScreen { position:absolute; left:0; top:0; width:100%; height:100%; aspect-ratio:auto; margin:0; }
+.photoDmgSolo .gbSkinControls { position:absolute; inset:0; width:auto; height:auto; }
+.photoDmgSolo .touchPanelPortable { position:absolute; left:0; right:0; bottom:env(safe-area-inset-bottom); z-index:4; }
+.transparentStage { aspect-ratio:auto; }
+.transparentStage .skinStage { width:100%; height:100%; aspect-ratio:auto; }
+.transparentStage .transparentScreen { left:50%; top:5%; width:min(100vw,100dvh * 10 / 9); height:auto; aspect-ratio:10/9; transform:translateX(-50%); }
+.transparentStage .transparentOverlay { position:absolute; inset:0; }
+@media (orientation:landscape) {
+  .transparentStage .transparentScreen { top:50%; width:min(calc(100vw - 400px),100dvh * 10 / 9); transform:translate(-50%,-50%); }
+  .transparentOverlay .dpad { top:50%; left:2%; bottom:auto; transform:translateY(-50%); }
+  .transparentActions { top:50%; right:2%; bottom:auto; transform:translateY(-50%); }
+  .transparentUtility { left:2%; bottom:2%; gap:5px; flex-direction:column; transform:none; }
+}
+@media (max-width:600px) {
+  .modernDevice .keyBadge { display:none; }
+  .modernDevice { border-radius:0; }
+}
+@media (hover:hover) and (pointer:fine) {
+  .modernDevice .buttonPrint,.photoDmg .buttonPrint { display:none; }
+  .modernDevice .assignedKey,.photoDmg .assignedKey { display:inline; }
+  .modernDevice .button_modernFace { width:86%; height:86%; font-size:clamp(11px,1.2vw,16px); }
+  .modernDevice .button_modernUtility { min-height:16px; font-size:clamp(8px,.75vw,11px); }
+  .modernDevice .button_modernDpad .assignedKey { font-size:clamp(12px,1.25vw,18px); }
+  .modernDevice .button_modernFace .assignedKey { font-size:clamp(12px,1.1vw,16px); }
+  .modernDevice .button_modernUtility .assignedKey { font-size:clamp(8px,.65vw,10px); }
+  .photoDmg .assignedKey { color:#f6f4ec; font-size:clamp(10px,1.1vw,14px); text-shadow:0 1px 2px #000; }
+  .modernActionButtons .buttonPrint,.photoDmg .photoButton .buttonPrint { display:block; }
+  .transparentStage .buttonPrint,.transparentStage .assignedKey,.touchPanel .buttonPrint,.touchPanel .assignedKey { display:block; }
+  .transparentStage .button,.touchPanel .button { display:flex; flex-direction:column; justify-content:center; gap:2px; }
+  .transparentStage .assignedKey,.touchPanel .assignedKey { font-size:clamp(8px,.7vw,10px); }
+  .photoDmg .photoButton { display:flex; flex-direction:column; gap:2px; color:#fff; }
+  .photoDmg .photoButton .assignedKey { display:block; color:#fff; }
+  .directionalKey { display:block; }
+}
+@media (prefers-reduced-motion: reduce) { .button { transition: none; } }
+
+/* Game Boy Modern: viewport-specific composition with native-ratio display. */
+.modernDevice .skinStage { width:100%; height:100%; aspect-ratio:auto; overflow:hidden; }
+.modernDevice .modernDisplayFrame { z-index:1; height:auto!important; aspect-ratio:10 / 9; border:1px solid #292d34; border-radius:9px; box-shadow:none; }
+.modernDevice .modernDisplayFrame iframe { width:100%; height:100%; }
+.modernDevice .modernMark { top:49%; color:#e9e9e7; }
+.modernDevice .modernMark i { color:#8d929a; }
+.modernDevice .modernControls { z-index:3; pointer-events:none; }
+.modernDevice .modernControls > * { pointer-events:auto; }
+.modernDevice .modernDpadPosition { position:absolute; z-index:2; display:block; width:clamp(108px,29vw,144px); height:auto; aspect-ratio:1; touch-action:none; }
+.modernDevice .directionalModern { position:relative; left:auto; top:auto; width:100%; height:100%; }
+.modernDevice .directionalCross { overflow:visible; fill:#242830; }
+.modernDevice .directionalCross::before,.modernDevice .directionalCross::after { content:none; }
+.modernDevice .directionalCross path { fill:#242830; stroke:#373c45; stroke-width:1.2; }
+.modernDevice[data-skin-layout] .modernActionButtons { position:absolute; left:0!important; right:0!important; top:0!important; bottom:0!important; width:auto!important; height:auto!important; }
+.modernDevice[data-skin-layout] .directionalModern { position:relative!important; left:auto!important; right:auto!important; top:auto!important; bottom:auto!important; width:100%!important; height:100%!important; }
+.modernDevice .directionalArm { z-index:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0; width:34%; height:34%; color:#f0f1f3; }
+.modernDevice .directionalUp { left:33%; top:0; }
+.modernDevice .directionalRight { right:0; top:33%; }
+.modernDevice .directionalDown { left:33%; bottom:0; }
+.modernDevice .directionalLeft { left:0; top:33%; }
+.modernDevice .directionalGlyph { display:grid; width:100%; height:100%; place-items:center; }
+.modernDevice .directionalArrow { display:block; width:clamp(13px,3.6vw,19px); height:clamp(13px,3.6vw,19px); }
+.modernDevice .directionalArm:has(.directionalKey) .directionalGlyph { height:72%; }
+.modernDevice .directionalKey { display:none; border:0; padding:0; background:transparent; color:#e5e7eb; font:650 9px/1 ui-monospace,monospace; }
+.modernDevice .directionalCenter { z-index:2; width:20%; height:20%; border:1px solid #414650; border-radius:50%; background:#22262c; }
+.modernDevice .directionalArm[data-pressed="true"] { color:white; transform:scale(.88); }
+.modernDevice .modernActionButtons { z-index:3; inset:0; width:auto; height:auto; display:block; pointer-events:none; }
+.modernDevice .modernVisual { position:absolute; inset:auto; display:block; width:clamp(50px,14vw,62px); height:clamp(50px,14vw,62px); pointer-events:auto; }
+.modernDevice .modernVisual > .controlWrap { display:block; width:100%; height:100%; }
+.modernDevice .modernVisual .button { display:flex; width:100%; height:100%; align-items:center; justify-content:center; flex-direction:column; gap:2px; }
+.modernDevice .button_modernFace { width:100%; height:100%; aspect-ratio:1; border:1px solid #fff4; border-radius:50%; box-shadow:none; color:#fff; font:750 16px/1 system-ui,sans-serif; transition:transform 55ms ease,filter 55ms ease,background-color 55ms ease; }
+.modernDevice [data-control-action="a"].button_modernFace { border-color:#f37a7e; background:#d83d45; }
+.modernDevice [data-control-action="b"].button_modernFace { border-color:#e9e9e7; background:#30343b; }
+.modernDevice .button_modernUtility { width:100%; height:100%; min-height:0; border:1px solid #555b65; border-radius:999px; background:#181b20; box-shadow:none; color:#f2f2ef; font:650 9px/1 system-ui,sans-serif; letter-spacing:.04em; }
+.modernDevice .buttonPrint { display:block; }
+.modernDevice .assignedKey { display:none; margin-top:1px; color:#d9dbe0; font:650 10px/1 ui-monospace,monospace; }
+.modernDevice .modernUtilityPosition { width:clamp(58px,15vw,72px); height:29px; }
+.modernDevice .modernUtilityPosition .buttonPrint { font-size:9px; }
+.modernDevice .modernUtilityPosition .assignedKey { font-size:9px; }
+.modernDevice .keyBadge { display:none!important; }
+.modernDevice .button_modernFace:active,.modernDevice .button_modernFace[data-pressed="true"],.modernDevice .button_modernUtility:active,.modernDevice .button_modernUtility[data-pressed="true"] { transform:translateY(2px) scale(.96); filter:brightness(.82); }
+.modernDevice .button_modernUtility[data-pressed="true"] { border-color:#e14b50; background:#252a31; }
+
+.modernDevice[data-skin-layout="mobilePortrait"] .modernDpadPosition { left:6%; top:60%; }
+.modernDevice[data-skin-layout="mobilePortrait"] .modernFacePosition[data-control-action="b"] { left:62%; top:65%; }
+.modernDevice[data-skin-layout="mobilePortrait"] .modernFacePosition[data-control-action="a"] { left:80%; top:60%; }
+.modernDevice[data-skin-layout="mobilePortrait"] .modernUtilityPosition[data-control-action="select"] { left:35%; top:84%; }
+.modernDevice[data-skin-layout="mobilePortrait"] .modernUtilityPosition[data-control-action="start"] { left:53%; top:84%; }
+
+.modernDevice[data-skin-layout="mobileLandscape"] .modernDisplayFrame { left:50%; top:50%; width:min(48vw,calc(80dvh * 10 / 9)); transform:translate(-50%,-50%); }
+.modernDevice[data-skin-layout="mobileLandscape"] .modernMark { display:none; }
+.modernDevice[data-skin-layout="mobileLandscape"] .modernDpadPosition { left:3.5%; top:34%; width:clamp(100px,17vw,140px); }
+.modernDevice[data-skin-layout="mobileLandscape"] .modernFacePosition { width:clamp(47px,7vw,58px); height:clamp(47px,7vw,58px); }
+.modernDevice[data-skin-layout="mobileLandscape"] .modernFacePosition[data-control-action="b"] { left:76%; top:53%; }
+.modernDevice[data-skin-layout="mobileLandscape"] .modernFacePosition[data-control-action="a"] { left:85%; top:36%; }
+.modernDevice[data-skin-layout="mobileLandscape"] .modernUtilityPosition { width:clamp(58px,9vw,70px); height:27px; }
+.modernDevice[data-skin-layout="mobileLandscape"] .modernUtilityPosition[data-control-action="select"] { left:6.5%; top:79%; }
+.modernDevice[data-skin-layout="mobileLandscape"] .modernUtilityPosition[data-control-action="start"] { left:17%; top:79%; }
+
+.modernDevice[data-skin-layout="tablet"] .modernFacePosition { width:clamp(56px,7vw,70px); height:clamp(56px,7vw,70px); }
+.modernDevice[data-skin-layout="tablet"] .modernUtilityPosition { width:clamp(62px,8vw,76px); height:30px; }
+.modernDevice[data-skin-layout="tablet"] .modernDpadPosition { width:clamp(136px,18vw,172px); }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernDisplayFrame { left:50%; top:5%; width:min(76vw,calc(54dvh * 10 / 9)); transform:translateX(-50%); }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernDpadPosition { left:12%; top:63%; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernFacePosition[data-control-action="b"] { left:67%; top:68%; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernFacePosition[data-control-action="a"] { left:79%; top:59%; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernUtilityPosition[data-control-action="select"] { left:39%; top:87%; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernUtilityPosition[data-control-action="start"] { left:52%; top:87%; }
+
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernDisplayFrame { left:50%; top:50%; width:min(52vw,calc(80dvh * 10 / 9)); transform:translate(-50%,-50%); }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernDpadPosition { left:4%!important; top:34%!important; width:clamp(120px,15vw,158px); }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernFacePosition[data-control-action="b"] { left:82%!important; top:53%!important; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernFacePosition[data-control-action="a"] { left:85%!important; top:36%!important; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernUtilityPosition[data-control-action="select"] { left:7%!important; top:79%!important; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernUtilityPosition[data-control-action="start"] { left:15.5%!important; top:79%!important; }
+
+.modernDevice[data-skin-layout="desktop"] .modernDisplayFrame { left:50%; top:50%; width:min(49vw,calc(80dvh * 10 / 9)); transform:translate(-50%,-50%); }
+.modernDevice[data-skin-layout="desktop"] .modernMark { display:none; }
+.modernDevice[data-skin-layout="desktop"] .modernDpadPosition { left:5%; top:36%; width:clamp(132px,10vw,160px); }
+.modernDevice[data-skin-layout="desktop"] .modernFacePosition { width:clamp(54px,5vw,66px); height:clamp(54px,5vw,66px); }
+.modernDevice[data-skin-layout="desktop"] .modernFacePosition[data-control-action="b"] { left:77%; top:54%; }
+.modernDevice[data-skin-layout="desktop"] .modernFacePosition[data-control-action="a"] { left:85%; top:37%; }
+.modernDevice[data-skin-layout="desktop"] .modernUtilityPosition { width:clamp(64px,5.4vw,78px); height:30px; }
+.modernDevice[data-skin-layout="desktop"] .modernUtilityPosition[data-control-action="select"] { left:5%; top:70%; }
+.modernDevice[data-skin-layout="desktop"] .modernUtilityPosition[data-control-action="start"] { left:13%; top:70%; }
+
+@media (hover:hover) and (pointer:fine) {
+  .modernDevice .assignedKey { display:block; }
+  .modernDevice .button_modernFace { gap:2px; }
+  .modernDevice .button_modernUtility .assignedKey { font-size:9px; }
+  .modernDevice .directionalKey { display:block; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .modernDevice .button_modernFace,.modernDevice .button_modernUtility { transition:none; }
+}
+.modernDevice .directionalCross path { fill:color-mix(in srgb,var(--modern-case,#242830) 24%,#242830); stroke:#373c45; stroke-width:1.2; }
+.modernDevice [data-control-action="a"].button_modernFace { border-color:#f37a7e; background:var(--modern-accent,#d83d45); }
+.transparentStage .directionalCross::before,.transparentStage .directionalCross::after { content:none; }
+.transparentStage .directionalCross path { fill:#ffffffd9; stroke:#11151c; stroke-width:1.2; }
+.transparentStage .directionalArm { color:#15171b; }
+
+/* Historical photo selectors are overridden by the active vector-art rules
+   below; the photo is no longer rendered in the player. */
+.photoDmg .directionalCross,.photoDmg .directionalCenter { opacity:0; }
+.photoDmg .directionalArm { color:transparent; transform:none; }
+.photoDmg .directionalArm .directionalGlyph,.photoDmg .directionalArm .directionalKey { visibility:hidden; }
+.photoDmg .directionalArm[data-pressed="true"] { border-radius:4px; background:#11111126; box-shadow:inset 0 0 0 1px #ffffff38; }
+.photoDmg .photoButton .buttonPrint,.photoDmg .photoButton .assignedKey,.photoDmg .photoButton + .keyBadge { display:none!important; }
+
+/* Transparent mode keeps all hit targets in the margins around the native
+   10:9 game surface, with a separated diagonal face-button pair. */
+.transparentStage .directionalTransparent { left:8%; top:auto; bottom:14%; width:clamp(104px,17vw,152px); }
+.transparentStage .transparentActions { position:absolute; right:8%; top:auto; bottom:14%; display:block; width:clamp(132px,19vw,166px); height:clamp(124px,18vw,148px); }
+.transparentStage .transparentActions .controlWrap { position:absolute; display:block; width:clamp(54px,8vw,66px); height:clamp(54px,8vw,66px); }
+.transparentStage .transparentActions .controlWrap:has(button[data-control-action="b"]) { left:0; bottom:0; }
+.transparentStage .transparentActions .controlWrap:has(button[data-control-action="a"]) { right:0; top:0; }
+.transparentStage .transparentActions .button_modernFace { display:flex; width:100%; height:100%; align-items:center; justify-content:center; flex-direction:column; gap:3px; border:1px solid #ffffffbb; border-radius:50%; background:#d83d45e8; color:#fff; box-shadow:0 1px 5px #0005; }
+.transparentStage .transparentActions .assignedKey { color:#fff; font-size:10px; }
+.transparentStage .transparentUtility { left:50%; top:auto; bottom:calc(4% + env(safe-area-inset-bottom,0px)); display:flex; flex-direction:row; gap:12px; transform:translateX(-50%); }
+.transparentStage .transparentUtility .controlWrap { width:clamp(62px,9vw,76px); height:30px; }
+.transparentStage .transparentUtility .button_modernUtility { display:flex; width:100%; height:100%; min-height:30px; align-items:center; justify-content:center; flex-direction:column; gap:2px; border-color:#e8eaf0; background:#505762; color:#fff; box-shadow:0 1px 4px #0005; }
+.transparentStage .transparentUtility .assignedKey { color:#e4e6ea; font-size:9px; }
+
+@media (orientation:landscape) {
+  .transparentStage .directionalTransparent { left:4%; top:50%; bottom:auto; transform:translateY(-50%); }
+  .transparentStage .transparentActions { right:2%; top:50%; bottom:auto; transform:translateY(-50%); }
+  .transparentStage .transparentUtility { left:4%; top:6%; right:auto; bottom:auto; transform:none; }
+}
+@media (hover:none) and (pointer:coarse) {
+  .modernDevice .assignedKey,.modernDevice .directionalKey,
+  .transparentStage .assignedKey,.photoDmg .assignedKey { display:none!important; }
+}
+
+/* Explicit, account-scoped label preference. This block supersedes capability
+   defaults above once the user chooses a label mode; hit areas stay untouched. */
+.modernDevice .button[data-label-mode="console"] .buttonPrint,.transparentStage .button[data-label-mode="console"] .buttonPrint,.photoDmg .button[data-label-mode="console"] .buttonPrint { display:block!important; }
+.modernDevice .button[data-label-mode="console"] .assignedKey,.transparentStage .button[data-label-mode="console"] .assignedKey,.photoDmg .button[data-label-mode="console"] .assignedKey { display:none!important; }
+.modernDevice .button[data-label-mode="keys"] .buttonPrint,.transparentStage .button[data-label-mode="keys"] .buttonPrint,.photoDmg .button[data-label-mode="keys"] .buttonPrint { display:none!important; }
+.modernDevice .button[data-label-mode="keys"] .assignedKey,.transparentStage .button[data-label-mode="keys"] .assignedKey,.photoDmg .button[data-label-mode="keys"] .assignedKey { display:block!important; }
+.modernDevice .button[data-label-mode="none"] .buttonPrint,.modernDevice .button[data-label-mode="none"] .assignedKey,.transparentStage .button[data-label-mode="none"] .buttonPrint,.transparentStage .button[data-label-mode="none"] .assignedKey,.photoDmg .button[data-label-mode="none"] .buttonPrint,.photoDmg .button[data-label-mode="none"] .assignedKey { display:none!important; }
+.modernDevice .button[data-label-mode="both"],.transparentStage .button[data-label-mode="both"],.photoDmg .button[data-label-mode="both"] { display:flex; align-items:center; justify-content:center; flex-direction:column; gap:2px; }
+.modernDevice .button[data-label-mode="both"] .buttonPrint,.transparentStage .button[data-label-mode="both"] .buttonPrint,.photoDmg .button[data-label-mode="both"] .buttonPrint { display:block!important; margin:0; color:inherit; font-size:clamp(12px,1.1vw,16px); font-weight:600; line-height:1; }
+.modernDevice .button[data-label-mode="both"] .assignedKey,.transparentStage .button[data-label-mode="both"] .assignedKey,.photoDmg .button[data-label-mode="both"] .assignedKey { display:block!important; margin:0; color:currentColor; font-size:.5em; font-weight:450; line-height:1; opacity:.8; }
+.modernDevice .button_modernUtility[data-label-mode="both"] .buttonPrint,.transparentStage .button_modernUtility[data-label-mode="both"] .buttonPrint,.photoDmg .button_modernUtility[data-label-mode="both"] .buttonPrint { font-size:clamp(7px,.7vw,9px); }
+.modernDevice .button_modernUtility[data-label-mode="both"] .assignedKey,.transparentStage .button_modernUtility[data-label-mode="both"] .assignedKey,.photoDmg .button_modernUtility[data-label-mode="both"] .assignedKey { font-size:clamp(5px,.4vw,6px); }
+.directionalPad[data-label-mode="console"] .directionalKey,.directionalPad[data-label-mode="none"] .directionalGlyph,.directionalPad[data-label-mode="none"] .directionalKey { display:none!important; }
+.directionalPad[data-label-mode="keys"] .directionalGlyph { display:none!important; }
+.directionalPad[data-label-mode="keys"] .directionalKey,.directionalPad[data-label-mode="both"] .directionalKey { display:block!important; }
+.directionalPad[data-label-mode="both"] .directionalGlyph,.directionalPad[data-label-mode="console"] .directionalGlyph { display:grid; }
+.directionalKey { padding:0 2px; border-radius:3px; background:#111b; color:#fff!important; font:600 clamp(7px,.7vw,10px)/1.15 ui-monospace,monospace; text-shadow:0 1px 1px #000; }
+.directionalPad[data-label-mode="both"] .directionalKey { color:#fff; }
+
+/* Original vector DMG-style artwork replaces the photo only in Classic. */
+.photoDmg .skinStage { width:min(100vw,calc(58.2dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))); aspect-ratio:2107 / 3614; }
+.photoDmg .skinStage[data-skin-orientation="landscape"] { width:min(100vw,216dvh); aspect-ratio:900 / 416; }
+.photoDmg.photoDmgSolo .skinStage { width:min(100vw,111.1dvh); aspect-ratio:10 / 9; }
+.photoDmg.photoDmgSolo .skinStage[data-skin-orientation="landscape"] { width:min(100vw,111.1dvh); aspect-ratio:10 / 9; }
+.classicVectorArt { position:absolute; z-index:0; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
+.photoDmg .photoScreen { border:0; border-radius:2px; box-shadow:0 0 0 1px #080a0c,0 0 0 3px #555b61; }
+.photoDmg .photoPowerLed { z-index:3; width:1.7%; aspect-ratio:1; border-radius:50%; background:#282b2e; box-shadow:inset 0 0 3px #000; }
+.photoDmg .photoPowerLedOn { background:#ed443e; box-shadow:0 0 8px 3px #e44335b0,inset 0 0 2px #fff; }
+.photoDmg .directionalCross { opacity:1; }
+.photoDmg .directionalCross path { fill:#202329; stroke:#090b0e; stroke-width:2; filter:none; }
+.photoDmg .directionalCenter { opacity:1; background:#202329; box-shadow:inset 0 1px 1px #fff2; }
+.photoDmg .directionalArm { color:#f4f4f1; transform:none; }
+.photoDmg .directionalArm .directionalGlyph { visibility:visible; }
+.photoDmg .directionalGlyph { display:grid; width:100%; height:100%; place-items:center; }
+.photoDmg .directionalArrow { display:block; width:clamp(12px,1.2vw,18px); height:auto; aspect-ratio:1; }
+.photoDmg .directionalArm:has(.directionalKey) .directionalGlyph { height:72%; }
+.photoDmg .directionalArm[data-pressed="true"] { border-radius:4px; background:#ffffff24; box-shadow:inset 0 1px 4px #0008; }
+.photoDmg .photoButton { display:flex; align-items:center; justify-content:center; border:0; background:transparent; color:#fff; text-shadow:0 1px 2px #111; }
+.photoDmg .photoButton[data-label-mode="console"] .buttonPrint,.photoDmg .photoButton[data-label-mode="both"] .buttonPrint { opacity:1; }
+.photoDmg .photoButton[data-pressed="true"] { transform:translateY(2px); background:#1b1b1b20; box-shadow:inset 0 3px 5px #0008; }
+.photoDmg .photoButton .buttonPrint { color:#fff; }
+.photoDmg .photoButton .assignedKey { color:#fff; }
+.photoDmg .photoControl:has([data-control-action="select"]),.photoDmg .photoControl:has([data-control-action="start"]) { color:#f6f4ec; text-shadow:0 1px 1px #000; }
+.photoDmg .photoControl:has([data-control-action="select"]) .buttonPrint,.photoDmg .photoControl:has([data-control-action="start"]) .buttonPrint { font-size:clamp(7px,.65vw,10px); letter-spacing:.05em; }
+.photoDmg .photoControl:has([data-control-action="select"]) .assignedKey,.photoDmg .photoControl:has([data-control-action="start"]) .assignedKey { font-size:clamp(5px,.38vw,7px); }
+
+/* Transparent mode leaves a dedicated lower strip outside the framebuffer. */
+.transparentStage .transparentUtility { left:50%; right:auto; top:auto; bottom:max(1.5%,env(safe-area-inset-bottom,0px)); display:flex; flex-direction:row; gap:12px; transform:translateX(-50%); }
+.transparentStage .transparentUtility .button_modernUtility { display:flex; align-items:center; justify-content:center; flex-direction:column; gap:2px; }
+.transparentStage .directionalCross path { fill:#fff; stroke:#101318; stroke-width:3; paint-order:stroke fill; filter:none; }
+.transparentStage .directionalArm { color:#15171b; text-shadow:0 1px 2px #fff; }
+.transparentStage .directionalArrow path { stroke:#111319; stroke-width:3.4; filter:drop-shadow(0 1px 1px #fff); }
+.transparentStage .directionalGlyph { display:grid; width:100%; height:100%; place-items:center; }
+.transparentStage .directionalArrow { display:block; width:clamp(14px,2vw,20px); height:auto; aspect-ratio:1; }
+.transparentStage .directionalArm:has(.directionalKey) .directionalGlyph { height:72%; }
+@media (orientation:landscape) {
+  .transparentStage .transparentScreen { top:calc(50% - 20px); width:min(calc(100vw - 400px),calc((100dvh - 70px) * 10 / 9)); transform:translate(-50%,-50%); }
+  .transparentStage .transparentUtility { left:50%; right:auto; top:auto; bottom:max(1%,env(safe-area-inset-bottom,0px)); transform:translateX(-50%); }
+}
+
+/* Screen-relative Game Boy layout and feedback. Display equations mirror the
+   actual screen widths above, so controls stay outside its framebuffer bounds. */
+.modernDevice .modernUtilityPosition { width:clamp(83px,7vw,102px); height:42px; }
+.modernDevice[data-skin-layout="mobilePortrait"] .modernUtilityPosition { width:clamp(72px,19.5vw,95px); height:clamp(41px,4.7vh,46px); }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernUtilityPosition { width:clamp(81px,10.5vw,100px); height:42px; }
+.modernDevice[data-skin-layout="mobileLandscape"] .modernUtilityPosition { width:clamp(76px,10.7vw,91px); height:clamp(31px,9.7vh,38px); }
+.modernDevice[data-skin-layout="desktop"] .modernUtilityPosition { width:clamp(83px,7vw,102px); height:42px; }
+
+/* Portrait layouts use the free row directly below their 10:9 screen. */
+.modernDevice[data-skin-layout="mobilePortrait"] .modernDpadPosition { top:55% !important; }
+.modernDevice[data-skin-layout="mobilePortrait"] .modernFacePosition[data-control-action="a"] { top:53% !important; }
+.modernDevice[data-skin-layout="mobilePortrait"] .modernFacePosition[data-control-action="b"] { top:64% !important; }
+.modernDevice[data-skin-layout="mobilePortrait"] .modernUtilityPosition[data-control-action="select"] { left:31% !important; top:79% !important; }
+.modernDevice[data-skin-layout="mobilePortrait"] .modernUtilityPosition[data-control-action="start"] { left:54% !important; top:79% !important; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernDpadPosition { top:62% !important; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernFacePosition[data-control-action="a"] { top:62% !important; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernFacePosition[data-control-action="b"] { top:72% !important; }
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernUtilityPosition[data-control-action="select"],
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="portrait"] .modernUtilityPosition[data-control-action="start"] { top:82% !important; }
+
+/* In landscape and desktop, attach the D-pad and A/B pair to the screen edges. */
+.modernDevice[data-skin-layout="mobileLandscape"] .modernDpadPosition {
+  width:clamp(100px,17vw,140px);
+  left:calc(50% - min(24vw,calc(40dvh * 10 / 9)) - clamp(100px,17vw,140px) - 16px) !important;
+  top:50% !important; transform:translateY(-50%);
+}
+.modernDevice[data-skin-layout="mobileLandscape"] .modernFacePosition[data-control-action="b"] {
+  left:calc(50% + min(24vw,calc(40dvh * 10 / 9)) + 16px) !important;
+  top:50% !important;
+}
+.modernDevice[data-skin-layout="mobileLandscape"] .modernFacePosition[data-control-action="a"] {
+  left:calc(50% + min(24vw,calc(40dvh * 10 / 9)) + 16px + 70px) !important;
+  top:calc(50% - 58px) !important;
+}
+.modernDevice[data-skin-layout="mobileLandscape"] .modernUtilityPosition[data-control-action="select"] {
+  left:calc(50% - clamp(76px,10.7vw,91px) - 6px) !important;
+  top:calc(50% + min(21.6vw,40dvh) + 1px) !important;
+}
+.modernDevice[data-skin-layout="mobileLandscape"] .modernUtilityPosition[data-control-action="start"] {
+  left:calc(50% + 6px) !important;
+  top:calc(50% + min(21.6vw,40dvh) + 1px) !important;
+}
+
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernDpadPosition {
+  width:clamp(120px,16dvh,144px);
+  left:calc(50% - min(26vw,calc(40dvh * 10 / 9)) - clamp(120px,16dvh,144px) - 16px) !important;
+  top:50% !important; transform:translateY(-50%);
+}
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernFacePosition[data-control-action="b"] {
+  left:calc(50% + min(26vw,calc(40dvh * 10 / 9)) + 16px) !important;
+  top:50% !important;
+}
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernFacePosition[data-control-action="a"] {
+  left:calc(50% + min(26vw,calc(40dvh * 10 / 9)) + 86px) !important;
+  top:calc(50% - 66px) !important;
+}
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernUtilityPosition[data-control-action="select"] {
+  left:calc(50% - clamp(81px,10vw,100px) - 6px) !important;
+  top:calc(50% + min(23.4vw,40dvh) + 12px) !important;
+}
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernUtilityPosition[data-control-action="start"] {
+  left:calc(50% + 6px) !important;
+  top:calc(50% + min(23.4vw,40dvh) + 12px) !important;
+}
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernUtilityPosition { width:clamp(81px,10vw,100px); height:42px; }
+
+.modernDevice[data-skin-layout="desktop"] .modernDpadPosition {
+  width:clamp(120px,16dvh,160px);
+  left:calc(50% - min(24.5vw,calc(40dvh * 10 / 9)) - clamp(120px,16dvh,160px) - 16px) !important;
+  top:50% !important; transform:translateY(-50%);
+}
+.modernDevice[data-skin-layout="desktop"] .modernFacePosition[data-control-action="b"] {
+  left:calc(50% + min(24.5vw,calc(40dvh * 10 / 9)) + 16px) !important;
+  top:50% !important;
+}
+.modernDevice[data-skin-layout="desktop"] .modernFacePosition[data-control-action="a"] {
+  left:calc(50% + min(24.5vw,calc(40dvh * 10 / 9)) + 94px) !important;
+  top:calc(50% - 66px) !important;
+}
+.modernDevice[data-skin-layout="desktop"] .modernUtilityPosition[data-control-action="select"] {
+  left:calc(50% - clamp(83px,7vw,102px) - 6px) !important;
+  top:calc(50% + min(22.05vw,40dvh) + 8px) !important;
+}
+.modernDevice[data-skin-layout="desktop"] .modernUtilityPosition[data-control-action="start"] {
+  left:calc(50% + 6px) !important;
+  top:calc(50% + min(22.05vw,40dvh) + 8px) !important;
+}
+
+/* Transparent portrait controls follow the screen bottom. In landscape the
+   d-pad/A-B sit alongside the actual 10:9 frame and utility buttons below it. */
+.transparentStage { --transparent-frame-width:min(calc(100vw - 400px),calc((100dvh - 70px) * 10 / 9)); }
+.transparentStage .transparentUtility .controlWrap { width:clamp(81px,11.7vw,99px); height:42px; }
+.transparentStage .transparentUtility { left:50%; right:auto; top:calc(5dvh + min(90vw,100dvh) + 12px); bottom:auto; display:flex; flex-direction:row; gap:12px; transform:translateX(-50%); }
+.transparentStage .directionalCross::before,.transparentStage .directionalCross::after { content:none !important; display:none !important; }
+.transparentStage .directionalCenter,.photoDmg[data-visual-mode="classic"] .directionalCenter { display:none; }
+.transparentStage .directionalCross path { fill:#fff; stroke:#101318; stroke-width:3; paint-order:stroke fill; filter:none; }
+.transparentStage .directionalArm { color:#15171b; text-shadow:0 1px 2px #fff; }
+.transparentStage .directionalArrow path { stroke:#111319; stroke-width:3.4; filter:drop-shadow(0 1px 1px #fff); }
+.transparentStage .directionalGlyph { display:grid; width:100%; height:100%; place-items:center; }
+.transparentStage .directionalArrow { display:block; width:clamp(14px,2vw,20px); height:auto; aspect-ratio:1; }
+.transparentStage .transparentActions .controlWrap { width:clamp(58px,8vw,68px); height:clamp(58px,8vw,68px); }
+
+@media (orientation:landscape) {
+  .transparentStage .directionalTransparent {
+    left:calc(50% - min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) - clamp(104px,17vw,152px) - 16px);
+    top:calc(50% - 20px); bottom:auto; transform:translateY(-50%);
+  }
+  .transparentStage .transparentActions {
+    right:calc(50% - min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) - clamp(132px,19vw,166px) - 16px);
+    top:calc(50% - 20px); bottom:auto; transform:translateY(-50%);
+  }
+  .transparentStage .transparentUtility {
+    left:50%; right:auto; top:calc(50% - 20px + min(calc((100vw - 400px) * .45),calc((100dvh - 70px) * .5)) + 1px);
+    bottom:auto; flex-direction:row; gap:12px; transform:translateX(-50%);
+  }
+  .transparentStage .transparentUtility .controlWrap { width:clamp(76px,10.7vw,91px); height:42px; }
+}
+@media (orientation:portrait) {
+  .transparentStage .directionalTransparent {
+    left:8%; top:calc(5dvh + min(90vw,100dvh) + 62px); bottom:auto; transform:none;
+  }
+  .transparentStage .transparentActions {
+    right:8%; top:calc(5dvh + min(90vw,100dvh) + 58px); bottom:auto; transform:none;
+  }
+}
+
+/* Start/Select use enlarged, matching hardware bounds in Classic. */
+.photoDmg[data-visual-mode="classic"] .photoControl:has(button[data-control-action="select"]),
+.photoDmg[data-visual-mode="classic"] .photoControl:has(button[data-control-action="start"]) { transform:none; }
+.photoDmg[data-visual-mode="classic"] .photoControl:has(button[data-control-action="select"]) .photoButton,
+.photoDmg[data-visual-mode="classic"] .photoControl:has(button[data-control-action="start"]) .photoButton { transform:none; }
+.photoDmg[data-visual-mode="classic"] .photoControl:has(button[data-control-action="select"]) .photoButton[data-pressed="true"],
+.photoDmg[data-visual-mode="classic"] .photoControl:has(button[data-control-action="start"]) .photoButton[data-pressed="true"] { transform:translateY(2px); }
+.photoDmg .photoControl:has([data-control-action="a"]) .buttonPrint,
+.photoDmg .photoControl:has([data-control-action="b"]) .buttonPrint { font-size:clamp(13px,1.25vw,18px); font-weight:650; }
+.photoDmg .photoControl:has([data-control-action="a"]) .assignedKey,
+.photoDmg .photoControl:has([data-control-action="b"]) .assignedKey { font-size:clamp(7px,.6vw,9px); font-weight:500; }
+.photoDmgSolo .touchActions .wrap_utility { width:clamp(95px,22vw,110px); height:25px; }
+.photoDmgSolo .touchActions .button_utility { width:100%; height:100%; }
+
+/* One SVG cross has a separate active shade for each occupied arm. */
+.directionalCross::before,.directionalCross::after { content:none !important; display:none !important; }
+.directionalArm { isolation:isolate; transition:transform 80ms ease-out,color 80ms ease-out; }
+.directionalArm::before {
+  position:absolute; z-index:-1; content:""; border-radius:4px; background:#101318;
+  box-shadow:inset 0 2px 5px #0009,inset 0 0 0 1px #ffffff25;
+  opacity:0; pointer-events:none; transition:opacity 80ms ease-out;
+}
+.directionalUp::before,.directionalDown::before { left:17%; width:66%; top:0; height:100%; }
+.directionalLeft::before,.directionalRight::before { left:0; width:100%; top:17%; height:66%; }
+.directionalArm[data-pressed="true"] { transform:translateY(1px); color:#fff; background:transparent; box-shadow:none; }
+.directionalArm[data-pressed="true"]::before { opacity:.68; }
+.photoDmg .directionalArm[data-pressed="true"] { background:transparent; box-shadow:none; }
+
+.modernDevice .button_modernFace,.modernDevice .button_modernUtility,
+.transparentStage .button_modernFace,.transparentStage .button_modernUtility,
+.photoDmg .photoButton,.photoDmgSolo .touchActions .button_magenta,
+.photoDmgSolo .touchActions .button_utility {
+  transition:transform 80ms ease-out,filter 80ms ease-out,background-color 80ms ease-out,border-color 80ms ease-out,box-shadow 80ms ease-out;
+}
+.modernDevice .button_modernFace[data-pressed="true"],.transparentStage .button_modernFace[data-pressed="true"],
+.photoDmgSolo .touchActions .button_magenta[data-pressed="true"] {
+  transform:translateY(2px) scale(.96); filter:brightness(.76); box-shadow:inset 0 2px 5px #0006;
+}
+.modernDevice .button_modernUtility[data-pressed="true"],.transparentStage .button_modernUtility[data-pressed="true"] {
+  transform:translateY(2px) scale(.97); filter:brightness(.78); box-shadow:inset 0 2px 5px #0009;
+}
+.photoDmg .photoButton[data-pressed="true"] { transform:translateY(2px) scale(.98); filter:brightness(.72); box-shadow:inset 0 3px 6px #0009; }
+.photoDmgSolo .touchActions .button_utility[data-pressed="true"] { transform:rotate(-25deg) translateY(2px) scale(.97); filter:brightness(.75); box-shadow:inset 0 2px 5px #0009; }
+.modernDevice .modernUtilityPosition .buttonPrint,.transparentStage .transparentUtility .buttonPrint {
+  font-size:clamp(11px,.82vw,14px); font-weight:600;
+}
+.modernDevice .modernUtilityPosition .assignedKey,.transparentStage .transparentUtility .assignedKey {
+  font-size:clamp(6px,.41vw,7px); font-weight:450;
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .modernDevice .button_modernFace,.modernDevice .button_modernUtility,
+  .transparentStage .button_modernFace,.transparentStage .button_modernUtility,
+  .photoDmg .photoButton,.directionalArm,.directionalArm::before,
+  .photoDmgSolo .touchActions .button_magenta,.photoDmgSolo .touchActions .button_utility { transition:none; }
+}
+
+/* Held controls stay fixed in place; the button surface and D-pad artwork carry the press feedback. */
+.modernDevice .button_modernFace,.transparentStage .button_modernFace { box-shadow:0 3px 6px #0008; }
+.modernDevice .button_modernUtility,.transparentStage .button_modernUtility { box-shadow:0 2px 4px #0008; }
+.directionalArm { width:30%; height:32%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; isolation:isolate; transition:color 80ms ease-out; }
+.directionalUp { left:35%; top:3%; }
+.directionalRight { left:65%; top:35%; width:32%; height:30%; }
+.directionalDown { left:35%; top:65%; }
+.directionalLeft { left:3%; top:35%; width:32%; height:30%; }
+.directionalGlyph,.directionalKey { position:relative; z-index:1; }
+.directionalArm::before {
+  position:absolute; z-index:0; inset:0; width:auto; height:auto; content:""; border-radius:4px; opacity:0; pointer-events:none;
+  background:linear-gradient(145deg,#ffffff2b,#080a10a8 78%);
+  box-shadow:inset 0 4px 8px #0009,inset 0 0 0 1px #ffffff24;
+  transition:opacity 80ms ease-out;
+}
+.directionalUp::before { border-radius:4px 4px 1px 1px; }
+.directionalRight::before { border-radius:1px 4px 4px 1px; }
+.directionalDown::before { border-radius:1px 1px 4px 4px; }
+.directionalLeft::before { border-radius:4px 1px 1px 4px; }
+.directionalArm[data-pressed="true"] { color:#fff; transform:none; background:transparent; box-shadow:none; }
+.directionalArm[data-pressed="true"]::before { opacity:.94; }
+.photoDmg .directionalArm[data-pressed="true"] { background:transparent; box-shadow:none; }
+.transparentStage .directionalArm::before { background:linear-gradient(145deg,#ffffff65,#111722a8 78%); }
+.directionalCross { transform-origin:50% 50%; transition:filter 80ms ease-out; }
+
+.modernDevice .button_modernFace[data-pressed="true"],.transparentStage .button_modernFace[data-pressed="true"],
+.modernDevice .button_modernUtility[data-pressed="true"],.transparentStage .button_modernUtility[data-pressed="true"],
+.photoDmg .photoButton[data-pressed="true"],.photoDmgSolo .touchActions .button_magenta[data-pressed="true"],
+.photoDmgSolo .touchActions .button_utility[data-pressed="true"] { transform:none!important; filter:brightness(.62); box-shadow:inset 0 4px 8px #000b; }
+.modernDevice .button_modernUtility[data-pressed="true"] { border-color:#353941; background:#07090d; color:#9da2ab; }
+.transparentStage .button_modernUtility[data-pressed="true"] { border-color:#b6bac2; background:#20242b; color:#fff; }
+.photoDmg .photoControl:has(button[data-control-action="select"]) .photoButton[data-pressed="true"],
+.photoDmg .photoControl:has(button[data-control-action="start"]) .photoButton[data-pressed="true"] { background:#101216a8; }
+.photoDmgSolo .touchActions .button_utility[data-pressed="true"] { transform:rotate(-25deg)!important; }
+.modernDevice .button_modernFace,.modernDevice .button_modernUtility,.transparentStage .button_modernFace,.transparentStage .button_modernUtility,
+.photoDmg .photoButton,.photoDmgSolo .touchActions .button_magenta,.photoDmgSolo .touchActions .button_utility {
+  transition:filter 80ms ease-out,background-color 80ms ease-out,border-color 80ms ease-out,box-shadow 80ms ease-out;
+}
+
+/* Classic landscape utility controls follow the D-pad and face-button groups. */
+.photoDmg[data-visual-mode="classic"][data-skin-orientation="landscape"] .photoControl:has(button[data-control-action="select"]),
+.photoDmg[data-visual-mode="classic"][data-skin-orientation="landscape"] .photoControl:has(button[data-control-action="start"]) { transform:none; }
+
+/* Transparent landscape utilities sit below their respective control groups. */
+.transparentStage .transparentUtility { position:absolute; inset:0; display:block; width:auto; height:auto; transform:none; pointer-events:none; }
+.transparentStage .transparentUtility .controlWrap {
+  position:absolute; display:flex; width:clamp(76px,10.7vw,91px); height:42px; pointer-events:auto;
+}
+.transparentStage .transparentUtility .button_modernUtility { display:flex; width:100%; height:100%; min-height:0; align-items:center; justify-content:center; flex-direction:column; gap:2px; }
+@media (orientation:landscape) {
+  .transparentStage .transparentUtility .controlWrap:has(button[data-control-action="select"]) {
+    left:calc(50% - min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) - clamp(104px,17vw,152px) - 16px + clamp(42px,10vw,64px));
+    top:calc(50% - 20px + clamp(42px,10vw,64px) + 14px); transform:translateX(-50%);
+  }
+  .transparentStage .transparentUtility .controlWrap:has(button[data-control-action="start"]) {
+    right:calc(50% - min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) - clamp(132px,19vw,166px) - 16px + clamp(28px,4.15vw,37.5px));
+    top:calc(50% - 20px + clamp(42px,10vw,64px) + 14px);
+  }
+}
+@media (orientation:portrait) {
+  .transparentStage .transparentUtility .controlWrap { width:clamp(76px,10.7vw,91px); height:42px; }
+  .transparentStage .transparentUtility .controlWrap:has(button[data-control-action="select"]) {
+    left:calc(50% - 6px - clamp(76px,10.7vw,91px)); top:calc(5dvh + min(90vw,100dvh) + 12px);
+  }
+  .transparentStage .transparentUtility .controlWrap:has(button[data-control-action="start"]) {
+    left:calc(50% + 6px); top:calc(5dvh + min(90vw,100dvh) + 12px);
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .directionalArm,.directionalArm::before,.directionalCross,.modernDevice .button_modernFace,.modernDevice .button_modernUtility,
+  .transparentStage .button_modernFace,.transparentStage .button_modernUtility,.photoDmg .photoButton,
+  .photoDmgSolo .touchActions .button_magenta,.photoDmgSolo .touchActions .button_utility { transition:none; }
+}
+
+/* Both horizontal skins share one coordinate map; only their visual surfaces differ. */
+.modernDevice[data-skin-orientation="landscape"] .modernDpadPosition,
+.transparentStage[data-skin-orientation="landscape"] .directionalTransparent {
+  left:calc(50% - min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) - 16px - clamp(104px,17vw,152px)) !important;
+  top:calc(50% - 20px) !important;
+  bottom:auto !important;
+  width:clamp(104px,17vw,152px) !important;
+  height:auto !important;
+  aspect-ratio:1;
+  transform:translateY(-50%) !important;
+}
+.modernDevice[data-skin-orientation="landscape"] .modernFacePosition[data-control-action="b"] {
+  left:calc(50% + min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) + 16px) !important;
+  top:calc(50% - 20px + clamp(124px,18vw,148px) / 2 - clamp(58px,8vw,68px)) !important;
+  right:auto !important;
+  bottom:auto !important;
+  width:clamp(58px,8vw,68px) !important;
+  height:clamp(58px,8vw,68px) !important;
+}
+.modernDevice[data-skin-orientation="landscape"] .modernFacePosition[data-control-action="a"] {
+  left:calc(50% + min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) + 16px + clamp(132px,19vw,166px) - clamp(58px,8vw,68px)) !important;
+  top:calc(50% - 20px - clamp(124px,18vw,148px) / 2) !important;
+  right:auto !important;
+  bottom:auto !important;
+  width:clamp(58px,8vw,68px) !important;
+  height:clamp(58px,8vw,68px) !important;
+}
+.modernDevice[data-skin-orientation="landscape"] .modernUtilityPosition,
+.transparentStage[data-skin-orientation="landscape"] .transparentUtility .controlWrap {
+  width:clamp(76px,10.7vw,91px) !important;
+  height:42px !important;
+}
+.modernDevice[data-skin-orientation="landscape"] .modernUtilityPosition[data-control-action="select"],
+.transparentStage[data-skin-orientation="landscape"] .transparentUtility .controlWrap:has(button[data-control-action="select"]) {
+  left:calc(50% - min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) - 16px - clamp(104px,17vw,152px) / 2 - clamp(76px,10.7vw,91px) / 2) !important;
+  top:calc(50% - 20px + max(clamp(84px,20vw,128px) / 2,clamp(124px,18vw,148px) / 2) + clamp(32px,3vw,48px)) !important;
+  right:auto !important;
+  bottom:auto !important;
+  transform:none !important;
+}
+.modernDevice[data-skin-orientation="landscape"] .modernUtilityPosition[data-control-action="start"],
+.transparentStage[data-skin-orientation="landscape"] .transparentUtility .controlWrap:has(button[data-control-action="start"]) {
+  left:calc(50% + min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) + 16px + clamp(132px,19vw,166px) / 2 - clamp(76px,10.7vw,91px) / 2) !important;
+  top:calc(50% - 20px + max(clamp(84px,20vw,128px) / 2,clamp(124px,18vw,148px) / 2) + clamp(32px,3vw,48px)) !important;
+  right:auto !important;
+  bottom:auto !important;
+  transform:none !important;
+}
+
+/* Tablet rules are more specific in the earlier stylesheet; restate the shared map explicitly. */
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernDpadPosition {
+  left:calc(50% - min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) - 16px - clamp(104px,17vw,152px)) !important;
+  top:calc(50% - 20px) !important; bottom:auto !important; width:clamp(104px,17vw,152px) !important;
+  height:auto !important; aspect-ratio:1; transform:translateY(-50%) !important;
+}
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernFacePosition[data-control-action="b"] {
+  left:calc(50% + min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) + 16px) !important;
+  top:calc(50% - 20px + clamp(124px,18vw,148px) / 2 - clamp(58px,8vw,68px)) !important;
+  width:clamp(58px,8vw,68px) !important; height:clamp(58px,8vw,68px) !important;
+}
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernFacePosition[data-control-action="a"] {
+  left:calc(50% + min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) + 16px + clamp(132px,19vw,166px) - clamp(58px,8vw,68px)) !important;
+  top:calc(50% - 20px - clamp(124px,18vw,148px) / 2) !important;
+  width:clamp(58px,8vw,68px) !important; height:clamp(58px,8vw,68px) !important;
+}
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernUtilityPosition {
+  width:clamp(76px,10.7vw,91px) !important; height:42px !important;
+}
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernUtilityPosition[data-control-action="select"],
+.transparentStage[data-skin-layout="tablet"][data-skin-orientation="landscape"] .transparentUtility .controlWrap:has(button[data-control-action="select"]) {
+  left:calc(50% - min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) - 16px - clamp(104px,17vw,152px) / 2 - clamp(76px,10.7vw,91px) / 2) !important;
+  top:calc(50% - 20px + max(clamp(84px,20vw,128px) / 2,clamp(124px,18vw,148px) / 2) + clamp(18px,4.2vh,32px)) !important;
+  right:auto !important; bottom:auto !important; transform:none !important;
+}
+.modernDevice[data-skin-layout="tablet"][data-skin-orientation="landscape"] .modernUtilityPosition[data-control-action="start"],
+.transparentStage[data-skin-layout="tablet"][data-skin-orientation="landscape"] .transparentUtility .controlWrap:has(button[data-control-action="start"]) {
+  left:calc(50% + min(calc(50vw - 200px),calc((100dvh - 70px) * 5 / 9)) + 16px + clamp(132px,19vw,166px) / 2 - clamp(76px,10.7vw,91px) / 2) !important;
+  top:calc(50% - 20px + max(clamp(84px,20vw,128px) / 2,clamp(124px,18vw,148px) / 2) + clamp(18px,4.2vh,32px)) !important;
+  right:auto !important; bottom:auto !important; transform:none !important;
+}
+.modernDevice[data-skin-layout="mobileLandscape"] .modernUtilityPosition[data-control-action="select"],
+.transparentStage[data-skin-layout="mobileLandscape"] .transparentUtility .controlWrap:has(button[data-control-action="select"]) {
+  top:calc(50% - 20px + max(clamp(84px,20vw,128px) / 2,clamp(124px,18vw,148px) / 2) + clamp(12px,4vh,20px)) !important;
+}
+.modernDevice[data-skin-layout="mobileLandscape"] .modernUtilityPosition[data-control-action="start"],
+.transparentStage[data-skin-layout="mobileLandscape"] .transparentUtility .controlWrap:has(button[data-control-action="start"]) {
+  top:calc(50% - 20px + max(clamp(84px,20vw,128px) / 2,clamp(124px,18vw,148px) / 2) + clamp(12px,4vh,20px)) !important;
+}
+
+/* D-pad relief is clipped inside the one SVG silhouette; no per-arm rectangles. */
+.directionalArm::before { content:none !important; display:none !important; }
+.directionalArm[data-pressed="true"],
+.modernDevice .directionalArm[data-pressed="true"],
+.transparentStage .directionalArm[data-pressed="true"],
+.photoDmg .directionalArm[data-pressed="true"] {
+  color:#fff;
+  transform:none !important;
+  background:transparent !important;
+  box-shadow:none !important;
+}
+.directionalCross path,.photoDmg .directionalCross path,.transparentStage .directionalCross path { filter:none !important; }
+
+/* The SVG artwork moves as one physical piece; its parent remains the fixed hitbox. */
+.directionalArtwork { position:absolute; inset:0; display:block; transform-origin:50% 50%; transform-style:preserve-3d; pointer-events:none; transition:transform 82ms cubic-bezier(.2,.75,.25,1); }
+.directionalCenter { display:none !important; }
+.directionalArtwork[data-tilt="up"] { transform:perspective(180px) rotateX(-10deg) scale(.96); }
+.directionalArtwork[data-tilt="right"] { transform:perspective(180px) rotateY(10deg) scale(.96); }
+.directionalArtwork[data-tilt="down"] { transform:perspective(180px) rotateX(10deg) scale(.96); }
+.directionalArtwork[data-tilt="left"] { transform:perspective(180px) rotateY(-10deg) scale(.96); }
+.directionalArtwork[data-tilt="up-right"] { transform:perspective(180px) rotateX(-7deg) rotateY(7deg) scale(.94); }
+.directionalArtwork[data-tilt="right-down"] { transform:perspective(180px) rotateX(7deg) rotateY(7deg) scale(.94); }
+.directionalArtwork[data-tilt="down-left"] { transform:perspective(180px) rotateX(7deg) rotateY(-7deg) scale(.94); }
+.directionalArtwork[data-tilt="up-left"] { transform:perspective(180px) rotateX(-7deg) rotateY(-7deg) scale(.94); }
+@media (prefers-reduced-motion:reduce) { .directionalArtwork { transition:none; } }

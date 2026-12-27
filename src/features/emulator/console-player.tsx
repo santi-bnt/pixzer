@@ -1,6 +1,9 @@
 ﻿"use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ConsoleHardware } from "@/features/emulator/console-hardware";
+import { ControlSettingsDialog } from "@/features/emulator/control-settings-dialog";
+import { PlayerInputRouter } from "@/features/emulator/player-input-router.mjs";
 import { createIndexedDbOfflineRepository } from "@/features/offline/storage/indexeddb-repository";
 import { sha256Blob, verifyBlobSha256 } from "@/features/offline/checksum";
 import type {
@@ -22,18 +25,32 @@ import {
   actionInputIndex,
   controlPreferenceStorageKey,
   controllerPlayerStorageKey,
+  gamepadPreferenceStorageKey,
   displayInputValue,
   getConsoleActions,
   getDefaultKeyboardBindings,
+  getDefaultGamepadBindings,
   isAllowedKeyCode,
   keyLabel,
   normalizeControllerPlayerIndexes,
   normalizeKeyboardBindings,
+  normalizeGamepadBindings,
   normalizePlayerView,
   playerViewStorageKey,
   rebindKeyboardAction,
   subscribeControlPreferences,
 } from "@/features/emulator/input-controls.mjs";
+import {
+  consoleShellColorStorageKey,
+  getConsoleShellColors,
+  normalizeConsoleShellColor,
+} from "@/features/emulator/console-shell-colors.mjs";
+import {
+  controlLabelPreferenceStorageKey,
+  defaultControlLabelMode,
+  normalizeControlLabelMode,
+  type ControlLabelMode,
+} from "@/features/emulator/control-label-preferences.mjs";
 
 const PLAYER_CORE_VERSION = "4.2.3";
 const PLAYER_CORES = coreRegistry as Record<
@@ -103,150 +120,6 @@ function bytesForMessage(value: Uint8Array | ArrayBuffer): Uint8Array {
     : new Uint8Array(value.slice(0));
 }
 
-function ControlButton({
-  action,
-  binding,
-  onInput,
-  small = false,
-  display,
-  dpad = false,
-}: {
-  action: { id: string; label: string };
-  binding?: string;
-  onInput: (action: string, pressed: boolean) => void;
-  small?: boolean;
-  display?: string;
-  dpad?: boolean;
-}) {
-  const activePointers = useRef(new Set<number>());
-  const pressedAt = useRef<number | null>(null);
-  const pendingRelease = useRef<number | null>(null);
-  const keyName = binding ? keyLabel(binding) : "";
-  function release(event: React.PointerEvent<HTMLButtonElement>) {
-    if (!activePointers.current.delete(event.pointerId)) return;
-    if (activePointers.current.size > 0) return;
-    const elapsed = performance.now() - (pressedAt.current ?? performance.now());
-    pressedAt.current = null;
-    const remaining = Math.max(0, 50 - elapsed);
-    if (remaining > 0) {
-      pendingRelease.current = window.setTimeout(() => {
-        pendingRelease.current = null;
-        onInput(action.id, false);
-      }, remaining);
-    } else {
-      onInput(action.id, false);
-    }
-  }
-  useEffect(() => () => {
-    if (pendingRelease.current !== null) window.clearTimeout(pendingRelease.current);
-    if (activePointers.current.size > 0 || pendingRelease.current !== null)
-      onInput(action.id, false);
-    activePointers.current.clear();
-    pendingRelease.current = null;
-    pressedAt.current = null;
-  }, [action.id, onInput]);
-  return (
-    <button
-      aria-label={`${action.label}${keyName ? `, keyboard ${keyName}` : ""}`}
-      className={`${dpad ? "h-full w-full min-w-0 rounded-lg p-0 text-lg" : small ? "min-h-9 min-w-16 rounded-full px-3 text-xs" : "h-14 min-w-14 rounded-full px-4 text-lg font-bold shadow-md sm:h-16 sm:min-w-16"} touch-none select-none border border-black/20 bg-[#efefec] text-[#252525] active:translate-y-0.5 active:bg-accent active:text-white dark:border-white/15 dark:bg-[#303030] dark:text-white`}
-      onClick={(event) => {
-        if (event.detail === 0) {
-          onInput(action.id, true);
-          onInput(action.id, false);
-        }
-      }}
-      onContextMenu={(event) => event.preventDefault()}
-      onLostPointerCapture={release}
-      onPointerCancel={release}
-      onPointerDown={(event) => {
-        event.preventDefault();
-        if (pendingRelease.current !== null) {
-          window.clearTimeout(pendingRelease.current);
-          pendingRelease.current = null;
-        }
-        const alreadyPressed = activePointers.current.size > 0;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        activePointers.current.add(event.pointerId);
-        if (!alreadyPressed) {
-          pressedAt.current = performance.now();
-          onInput(action.id, true);
-        }
-      }}
-      onPointerUp={release}
-      title={`${action.label}${keyName ? ` · ${keyName}` : ""}`}
-      type="button"
-    >
-      {display ?? (action.label === "Select" ? "SELECT" : action.label === "Start" ? "START" : action.label.replace("D-pad ", ""))}
-      {dpad && binding && <span className="block text-[9px] font-medium opacity-65">{keyName}</span>}
-      {!dpad && binding && <kbd className={`${small ? "ml-1 rounded border border-current/25 px-1 py-0.5 text-[9px]" : "ml-1 block text-[9px] font-medium opacity-65"}`}>{keyName}</kbd>}
-    </button>
-  );
-}
-
-function DPad({ bindings, onInput }: { bindings: Record<string, string>; onInput: (action: string, pressed: boolean) => void }) {
-  const directions = [
-    ["", "up", ""],
-    ["left", "", "right"],
-    ["", "down", ""],
-  ];
-  const glyph: Record<string, string> = { up: "▲", down: "▼", left: "◀", right: "▶" };
-  return (
-    <div aria-label="Directional pad" className="grid h-[132px] w-[132px] shrink-0 grid-cols-3 grid-rows-3 gap-1 sm:h-[148px] sm:w-[148px]">
-      {directions.flatMap((row, rowIndex) => row.map((action, columnIndex) => action ? (
-        <ControlButton action={{ id: action, label: `Move ${action}` }} binding={bindings[action]} display={glyph[action]} dpad key={`${rowIndex}-${columnIndex}`} onInput={onInput} />
-      ) : <span aria-hidden="true" className="grid place-items-center" key={`${rowIndex}-${columnIndex}`}>{rowIndex === 1 && columnIndex === 1 ? <span className="h-9 w-9 rounded-full bg-[#aeb0aa] dark:bg-[#424242]" /> : null}</span>))}
-    </div>
-  );
-}
-
-function AnalogStick({ bindings, onInput }: { bindings: Record<string, string>; onInput: (index: number, value: number) => void }) {
-  const pointerRef = useRef<number | null>(null);
-  const [position, setPosition] = useState({ x: 0, y: 0 });
-  function move(event: React.PointerEvent<HTMLDivElement>) {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = Math.max(-1, Math.min(1, (event.clientX - (bounds.left + bounds.width / 2)) / (bounds.width / 2)));
-    const y = Math.max(-1, Math.min(1, (event.clientY - (bounds.top + bounds.height / 2)) / (bounds.height / 2)));
-    setPosition({ x, y });
-    onInput(x >= 0 ? 16 : 17, Math.round(Math.abs(x) * 0x7fff));
-    onInput(y >= 0 ? 18 : 19, Math.round(Math.abs(y) * 0x7fff));
-  }
-  function release() {
-    pointerRef.current = null;
-    setPosition({ x: 0, y: 0 });
-    for (const index of [16, 17, 18, 19]) onInput(index, 0);
-  }
-  return (
-    <div
-      aria-label="Nintendo 64 analog stick"
-      className="relative h-28 w-28 touch-none rounded-full border-4 border-[#aaa] bg-[#e5e5e0] shadow-inner dark:border-[#555] dark:bg-[#202020]"
-      onLostPointerCapture={release}
-      onPointerCancel={(event) => { if (pointerRef.current === event.pointerId) release(); }}
-      onPointerDown={(event) => { event.preventDefault(); pointerRef.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); move(event); }}
-      onPointerMove={(event) => { if (pointerRef.current === event.pointerId) move(event); }}
-      onPointerUp={(event) => { if (pointerRef.current === event.pointerId) release(); }}
-      role="group"
-      style={{ touchAction: "none" }}
-    >
-      <span className="pointer-events-none absolute left-1/2 top-1/2 h-11 w-11 rounded-full border border-black/20 bg-white shadow-md dark:border-white/15 dark:bg-[#555]" style={{ transform: `translate(calc(-50% + ${position.x * 36}px), calc(-50% + ${position.y * 36}px))` }} />
-      <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] text-muted" aria-hidden="true">{keyLabel(bindings.stickUp ?? "")} {keyLabel(bindings.stickLeft ?? "")} {keyLabel(bindings.stickDown ?? "")} {keyLabel(bindings.stickRight ?? "")}</span>
-    </div>
-  );
-}
-
-function N64CButtons({ actions, bindings, onInput }: { actions: Array<{ id: string; label: string }>; bindings: Record<string, string>; onInput: (action: string, pressed: boolean) => void }) {
-  const directions = [
-    ["", "cUp", ""],
-    ["cLeft", "", "cRight"],
-    ["", "cDown", ""],
-  ];
-  const glyph: Record<string, string> = { cUp: "C▲", cDown: "C▼", cLeft: "C◀", cRight: "C▶" };
-  return <div aria-label="Nintendo 64 C buttons" className="grid h-[104px] w-[104px] grid-cols-3 grid-rows-3 gap-1">{directions.flatMap((row, rowIndex) => row.map((id, columnIndex) => {
-    if (!id) return <span aria-hidden="true" key={`${rowIndex}-${columnIndex}`} />;
-    const action = actions.find((item) => item.id === id);
-    return action ? <ControlButton action={action} binding={bindings[id]} display={glyph[id]} dpad key={id} onInput={onInput} /> : <span aria-hidden="true" key={id} />;
-  }))}</div>;
-}
-
 function toBlob(value: Uint8Array | ArrayBuffer): Blob {
   const bytes = bytesForMessage(value);
   const buffer = new ArrayBuffer(bytes.byteLength);
@@ -259,6 +132,8 @@ function id(): string {
 }
 
 function safeError(message: unknown): string {
+  if (message === "drive-reauthorization-required")
+    return "Google Drive access expired or was revoked. Reconnect the same Google Drive account from My Library, then try Play again. Your stored game was not changed.";
   if (message === "rom-load-failed")
     return "The stored game could not be loaded or its size did not match the library record.";
   if (message === "core-load-failed")
@@ -284,6 +159,7 @@ export function ConsolePlayer({
   sizeBytes,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const developmentCommitCountRef = useRef(0);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -312,17 +188,31 @@ export function ConsolePlayer({
   const [saveBusy, setSaveBusy] = useState(false);
   const [storageOk, setStorageOk] = useState(true);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [keyboardDraft, setKeyboardDraft] = useState<Record<string, string>>({});
+  const [gamepadDraft, setGamepadDraft] = useState<Record<string, number>>({});
+  const [controlDialogMessage, setControlDialogMessage] = useState<string | null>(null);
+  const [pendingControlConflict, setPendingControlConflict] = useState<{ kind: "keyboard" | "gamepad"; action: string; value: string | number; otherAction: string } | null>(null);
   const [soloMenuOpen, setSoloMenuOpen] = useState(false);
   const [soloTouchControlsOpen, setSoloTouchControlsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [keyCaptureAction, setKeyCaptureAction] = useState<string | null>(null);
   const [keyConflict, setKeyConflict] = useState<string | null>(null);
+  const [touchPrimaryPointer, setTouchPrimaryPointer] = useState(false);
   const keyStorageKey = controlPreferenceStorageKey(userId, consoleId);
+  const gamepadStorageKey = gamepadPreferenceStorageKey(userId, consoleId);
   const controllerPlayerKey = controllerPlayerStorageKey(userId, gameId);
   const playerViewKey = playerViewStorageKey(userId, consoleId);
+  const shellColorKey = consoleShellColorStorageKey(userId, consoleId);
+  const controlLabelKey = controlLabelPreferenceStorageKey(userId, consoleId);
+  const skinControlsKey = `pixzer:skin-controls:${userId}:${consoleId}`;
   const storedBindings = useSyncExternalStore(
     subscribeControlPreferences,
     () => readControlPreference(keyStorageKey),
+    () => "",
+  );
+  const storedGamepadBindings = useSyncExternalStore(
+    subscribeControlPreferences,
+    () => readControlPreference(gamepadStorageKey),
     () => "",
   );
   const storedControllerPlayers = useSyncExternalStore(
@@ -335,31 +225,79 @@ export function ConsolePlayer({
     () => readControlPreference(playerViewKey),
     () => "",
   );
+  const storedShellColor = useSyncExternalStore(
+    subscribeControlPreferences,
+    () => readControlPreference(shellColorKey),
+    () => "",
+  );
+  const storedControlLabelMode = useSyncExternalStore(
+    subscribeControlPreferences,
+    () => readControlPreference(controlLabelKey),
+    () => "",
+  );
+  useEffect(() => {
+    const query = window.matchMedia("(hover: none) and (pointer: coarse)");
+    const update = () => setTouchPrimaryPointer(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const controlLabelMode = normalizeControlLabelMode(storedControlLabelMode) ?? defaultControlLabelMode(touchPrimaryPointer);
   const playerView = normalizePlayerView(storedPlayerView || "full");
+  const gbVisualMode: "modern" | "classic" | "transparent" | "solo" = storedPlayerView === "classic" || storedPlayerView === "realistic" ? "classic" : storedPlayerView === "transparent" ? "transparent" : storedPlayerView === "solo" ? "solo" : "modern";
+  const shellColors = getConsoleShellColors(consoleId);
+  const shellColor = normalizeConsoleShellColor(consoleId, storedShellColor || shellColors[0]?.id);
   let storedBindingValue: unknown = null;
   try { storedBindingValue = storedBindings ? JSON.parse(storedBindings) : null; } catch { storedBindingValue = null; }
   const keyboardBindings = normalizeKeyboardBindings(consoleId, storedBindingValue);
+  let storedGamepadBindingValue: unknown = null;
+  try { storedGamepadBindingValue = storedGamepadBindings ? JSON.parse(storedGamepadBindings) : null; } catch { storedGamepadBindingValue = null; }
+  const gamepadBindings = normalizeGamepadBindings(consoleId, storedGamepadBindingValue);
   let storedControllerPlayerValue: unknown = null;
   try { storedControllerPlayerValue = storedControllerPlayers ? JSON.parse(storedControllerPlayers) : null; } catch { storedControllerPlayerValue = null; }
   const controllerPlayerIndexes = normalizeControllerPlayerIndexes(storedControllerPlayerValue);
+  const controllerPlayerIndexesRef = useRef(controllerPlayerIndexes);
   const keyboardBindingsRef = useRef(keyboardBindings);
-  const pressedKeysRef = useRef(new Set<string>());
+  const inputRouterRef = useRef(new PlayerInputRouter());
+  const gamepadBindingsRef = useRef(gamepadBindings);
+  const keyboardDraftRef = useRef(keyboardDraft);
+  const gamepadDraftRef = useRef(gamepadDraft);
+  const activeGamepadSourcesRef = useRef(new Set<string>());
   const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  const modalWasPausedRef = useRef(false);
+  const [visualPressedActions, setVisualPressedActions] = useState<ReadonlySet<string>>(new Set());
   const keyCaptureActionRef = useRef(keyCaptureAction);
   const playerOrigin =
     resolvePlayerOrigin(
       configuredPlayerOrigin,
       typeof window === "undefined" ? "" : window.location.origin,
     ) ?? "";
-  const controlActions = getConsoleActions(consoleId);
-  const defaultBindings = getDefaultKeyboardBindings(consoleId);
+  // Keep the logical action list referentially stable. It is captured by the
+  // keyboard binding callbacks; rebuilding it on every pressed-state render
+  // used to tear down the keyboard effect, whose cleanup released every held
+  // input immediately after keydown/pointerdown.
+  const controlActions = useMemo(() => getConsoleActions(consoleId), [consoleId]);
   useEffect(() => { keyboardBindingsRef.current = keyboardBindings; }, [keyboardBindings]);
+  useEffect(() => { gamepadBindingsRef.current = gamepadBindings; }, [gamepadBindings]);
+  useEffect(() => { keyboardDraftRef.current = keyboardDraft; }, [keyboardDraft]);
+  useEffect(() => { gamepadDraftRef.current = gamepadDraft; }, [gamepadDraft]);
+  useEffect(() => { controllerPlayerIndexesRef.current = controllerPlayerIndexes; }, [controllerPlayerIndexes]);
   useEffect(() => { keyCaptureActionRef.current = keyCaptureAction; }, [keyCaptureAction]);
   useEffect(() => {
     const updateFullscreen = () => setIsFullscreen(document.fullscreenElement === containerRef.current);
     document.addEventListener("fullscreenchange", updateFullscreen);
     return () => document.removeEventListener("fullscreenchange", updateFullscreen);
   }, []);
+  useEffect(() => {
+    if (process.env.NODE_ENV === "development" && containerRef.current) {
+      developmentCommitCountRef.current += 1;
+      containerRef.current.dataset.playerRenderCount = String(developmentCommitCountRef.current);
+    }
+  });
+  useEffect(() => {
+    if (phase === "ready" && !controlsOpen) containerRef.current?.focus({ preventScroll: true });
+  }, [controlsOpen, phase]);
   const postToFrame = useCallback(
     (message: Record<string, unknown>) => {
       if (playerOrigin)
@@ -371,36 +309,15 @@ export function ConsolePlayer({
     [playerOrigin],
   );
 
-  const assignKeyboardBinding = useCallback((action: string, code: string) => {
-    const result = rebindKeyboardAction(consoleId, keyboardBindingsRef.current, action, code);
-    if (!result.ok) {
-      setKeyConflict(
-        result.reason === "conflict" && result.conflict
-          ? `${keyLabel(code)} is already assigned to ${controlActions.find((entry) => entry.id === result.conflict)?.label ?? result.conflict}.`
-          : "That key cannot be used for a game control.",
-      );
-      setKeyCaptureAction(null);
-      return;
-    }
-    setKeyConflict(null);
-    setKeyCaptureAction(null);
-    try {
-      window.localStorage.setItem(keyStorageKey, JSON.stringify(result.bindings));
-      keyboardBindingsRef.current = result.bindings;
-      window.dispatchEvent(new Event("pixzer-control-preferences"));
-    } catch { setKeyConflict("This browser could not save the control preference locally."); }
-    pressedKeysRef.current.clear();
-  }, [consoleId, controlActions, keyStorageKey]);
-
   const sendInput = useCallback((inputIndex: number, inputValue: number) => {
     if (phaseRef.current !== "ready" || !Number.isInteger(inputValue)) return;
     postToFrame({
       type: "pixzer-input",
       inputIndex,
       inputValue,
-      playerIndexes: consoleId === "n64" ? controllerPlayerIndexes : [0],
+      playerIndexes: consoleId === "n64" ? controllerPlayerIndexesRef.current : [0],
     });
-  }, [consoleId, controllerPlayerIndexes, postToFrame]);
+  }, [consoleId, postToFrame]);
 
   const updateControllerPlayer = useCallback((playerIndex: number, checked: boolean) => {
     const next = normalizeControllerPlayerIndexes(
@@ -421,11 +338,174 @@ export function ConsolePlayer({
     }
   }, [controllerPlayerIndexes, controllerPlayerKey]);
 
-  const sendAction = useCallback((action: string, pressed: boolean) => {
+  const sendCoreAction = useCallback((action: string, pressed: boolean) => {
     const inputIndex = actionInputIndex(consoleId, action);
     if (inputIndex === null) return;
     sendInput(inputIndex, displayInputValue(inputIndex, pressed));
   }, [consoleId, sendInput]);
+
+  const updateInputSource = useCallback((source: string, actions: readonly string[]) => {
+    const router = inputRouterRef.current;
+    const transitions = router.setSourceActions(source, actions);
+    if (transitions.length === 0) return;
+    for (const transition of transitions) sendCoreAction(transition.action, transition.pressed);
+    setVisualPressedActions(router.pressedActions());
+  }, [sendCoreAction]);
+
+  const releaseAllInputs = useCallback(() => {
+    const transitions = inputRouterRef.current.clear();
+    activeGamepadSourcesRef.current.clear();
+    if (transitions.length === 0) return;
+    for (const transition of transitions) sendCoreAction(transition.action, false);
+    setVisualPressedActions(inputRouterRef.current.pressedActions());
+  }, [sendCoreAction]);
+
+  const sendAction = useCallback((action: string, pressed: boolean, source = `direct:${action}`) => {
+    updateInputSource(source, pressed ? [action] : []);
+  }, [updateInputSource]);
+
+  const closeControlSettings = useCallback((save: boolean) => {
+    if (save) {
+      try {
+        window.localStorage.setItem(keyStorageKey, JSON.stringify(keyboardDraftRef.current));
+        window.localStorage.setItem(gamepadStorageKey, JSON.stringify(gamepadDraftRef.current));
+        window.dispatchEvent(new Event("pixzer-control-preferences"));
+        keyboardBindingsRef.current = normalizeKeyboardBindings(consoleId, keyboardDraftRef.current);
+        gamepadBindingsRef.current = normalizeGamepadBindings(consoleId, gamepadDraftRef.current);
+      } catch {
+        setControlDialogMessage("Could not save the control mappings on this device. The game remains paused.");
+        return;
+      }
+    }
+    setKeyCaptureAction(null);
+    setPendingControlConflict(null);
+    setControlDialogMessage(null);
+    setControlsOpen(false);
+    if (!modalWasPausedRef.current) {
+      postToFrame({ type: "pixzer-command", command: "resume" });
+      pausedRef.current = false;
+      setPaused(false);
+    }
+    window.requestAnimationFrame(() => containerRef.current?.focus({ preventScroll: true }));
+  }, [consoleId, gamepadStorageKey, keyStorageKey, postToFrame]);
+
+  const openControlSettings = useCallback(() => {
+    if (controlsOpen) return;
+    releaseAllInputs();
+    frameRef.current?.blur();
+    keyboardDraftRef.current = { ...keyboardBindingsRef.current };
+    gamepadDraftRef.current = { ...gamepadBindingsRef.current };
+    setKeyboardDraft(keyboardDraftRef.current);
+    setGamepadDraft(gamepadDraftRef.current);
+    setControlDialogMessage(null);
+    setPendingControlConflict(null);
+    setKeyCaptureAction(null);
+    modalWasPausedRef.current = pausedRef.current;
+    if (!pausedRef.current) {
+      postToFrame({ type: "pixzer-command", command: "pause" });
+      pausedRef.current = true;
+      setPaused(true);
+    }
+    setControlsOpen(true);
+  }, [controlsOpen, postToFrame, releaseAllInputs]);
+
+  const updateGamepadDraft = useCallback((action: string, value: number) => {
+    const otherAction = Object.entries(gamepadDraftRef.current).find(([name, current]) => name !== action && current === value)?.[0];
+    if (otherAction) {
+      setPendingControlConflict({ kind: "gamepad", action, value, otherAction });
+      setControlDialogMessage(`${value} is already assigned to ${controlActions.find((entry) => entry.id === otherAction)?.label ?? otherAction}. Swap assignments to keep both actions mapped.`);
+      return;
+    }
+    const next = { ...gamepadDraftRef.current, [action]: value };
+    gamepadDraftRef.current = next;
+    setGamepadDraft(next);
+    setPendingControlConflict(null);
+    setControlDialogMessage(null);
+  }, [controlActions]);
+
+  const resolveControlConflict = useCallback(() => {
+    const conflict = pendingControlConflict;
+    if (!conflict) return;
+    if (conflict.kind === "keyboard" && typeof conflict.value === "string") {
+      const previous = keyboardDraftRef.current[conflict.action];
+      const next = { ...keyboardDraftRef.current, [conflict.action]: conflict.value, [conflict.otherAction]: previous };
+      keyboardDraftRef.current = next;
+      setKeyboardDraft(next);
+    } else if (conflict.kind === "gamepad" && typeof conflict.value === "number") {
+      const previous = gamepadDraftRef.current[conflict.action];
+      const next = { ...gamepadDraftRef.current, [conflict.action]: conflict.value, [conflict.otherAction]: previous };
+      gamepadDraftRef.current = next;
+      setGamepadDraft(next);
+    }
+    setPendingControlConflict(null);
+    setControlDialogMessage(null);
+  }, [pendingControlConflict]);
+
+  const restoreControlDefaults = useCallback(() => {
+    const keyboard = getDefaultKeyboardBindings(consoleId);
+    const gamepad = getDefaultGamepadBindings(consoleId);
+    keyboardDraftRef.current = keyboard;
+    gamepadDraftRef.current = gamepad;
+    setKeyboardDraft(keyboard);
+    setGamepadDraft(gamepad);
+    setPendingControlConflict(null);
+    setControlDialogMessage(null);
+    setKeyCaptureAction(null);
+  }, [consoleId]);
+
+  const assignKeyboardBinding = useCallback((action: string, code: string) => {
+    const result = rebindKeyboardAction(consoleId, keyboardDraftRef.current, action, code);
+    if (!result.ok) {
+      if (result.reason === "conflict" && result.conflict) {
+        setControlDialogMessage(`${keyLabel(code)} is already assigned to ${controlActions.find((entry) => entry.id === result.conflict)?.label ?? result.conflict}. Swap assignments to keep both actions mapped.`);
+        setPendingControlConflict({ kind: "keyboard", action, value: code, otherAction: result.conflict });
+      } else setControlDialogMessage("That key cannot be used for a game control.");
+      setKeyCaptureAction(null);
+      return;
+    }
+    keyboardDraftRef.current = result.bindings;
+    setKeyboardDraft(result.bindings);
+    setControlDialogMessage(null);
+    setPendingControlConflict(null);
+    setKeyCaptureAction(null);
+  }, [consoleId, controlActions]);
+
+  useEffect(() => {
+    if (consoleId !== "gb" || phase !== "ready" || typeof navigator.getGamepads !== "function") return;
+    let frame = 0;
+    let active = true;
+    const poll = () => {
+      if (!active) return;
+      const seenSources = new Set<string>();
+      for (const gamepad of navigator.getGamepads()) {
+        if (!gamepad?.connected) continue;
+        for (const [action, index] of Object.entries(gamepadBindingsRef.current)) {
+          const source = `gamepad:${gamepad.index}:button:${index}`;
+          const down = !controlsOpen && Boolean(gamepad.buttons[index]?.pressed || (gamepad.buttons[index]?.value ?? 0) > 0.55);
+          updateInputSource(source, down ? [action] : []);
+          seenSources.add(source);
+        }
+        const horizontal = gamepad.axes[0] ?? 0;
+        const vertical = gamepad.axes[1] ?? 0;
+        for (const [axis, value, negative, positive] of [["x", horizontal, "left", "right"], ["y", vertical, "up", "down"]] as const) {
+          const source = `gamepad:${gamepad.index}:axis:${axis}`;
+          const action = !controlsOpen && Math.abs(value) > 0.55 ? value < 0 ? negative : positive : null;
+          updateInputSource(source, action ? [action] : []);
+          seenSources.add(source);
+        }
+      }
+      for (const source of activeGamepadSourcesRef.current) if (!seenSources.has(source)) updateInputSource(source, []);
+      activeGamepadSourcesRef.current = seenSources;
+      frame = window.requestAnimationFrame(poll);
+    };
+    frame = window.requestAnimationFrame(poll);
+    return () => {
+      active = false;
+      window.cancelAnimationFrame(frame);
+      for (const source of activeGamepadSourcesRef.current) updateInputSource(source, []);
+      activeGamepadSourcesRef.current.clear();
+    };
+  }, [consoleId, controlsOpen, phase, updateInputSource]);
 
   const handleKey = useCallback((code: string, pressed: boolean) => {
     const captureAction = keyCaptureActionRef.current;
@@ -435,38 +515,42 @@ export function ConsolePlayer({
     }
     if (phaseRef.current !== "ready") return;
     const action = actionForKeyboardCode(consoleId, keyboardBindingsRef.current, code);
-    if (!action) return;
-    if (pressed) {
-      if (pressedKeysRef.current.has(code)) return;
-      pressedKeysRef.current.add(code);
-      sendAction(action, true);
-    } else {
-      pressedKeysRef.current.delete(code);
-      sendAction(action, false);
-    }
-  }, [assignKeyboardBinding, consoleId, sendAction]);
+    if (pressed && action && !controlsOpen) updateInputSource(`keyboard:${code}`, [action]);
+    else updateInputSource(`keyboard:${code}`, []);
+  }, [assignKeyboardBinding, consoleId, controlsOpen, updateInputSource]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target;
-      const editing = target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(target.tagName));
+      const editing = target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
       if (editing && !keyCaptureAction) return;
       if (keyCaptureAction) {
         if (event.code === "Escape") {
           event.preventDefault();
+          event.stopPropagation();
           setKeyCaptureAction(null);
-          setKeyConflict(null);
+          setControlDialogMessage(null);
           return;
         }
-        if (isAllowedKeyCode(event.code)) event.preventDefault();
+        event.preventDefault();
+        event.stopPropagation();
+      } else if (controlsOpen && event.code === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeControlSettings(false);
+        return;
+      } else if (controlsOpen) {
+        return;
+      } else if (phaseRef.current === "ready" && actionForKeyboardCode(consoleId, keyboardBindingsRef.current, event.code)) {
+        event.preventDefault();
       }
       handleKey(event.code, true);
     }
-    function onKeyUp(event: KeyboardEvent) { handleKey(event.code, false); }
-    function releaseHeld() {
-      for (const code of pressedKeysRef.current) handleKey(code, false);
-      pressedKeysRef.current.clear();
+    function onKeyUp(event: KeyboardEvent) {
+      if (keyCaptureActionRef.current || controlsOpen) { event.preventDefault(); event.stopPropagation(); return; }
+      handleKey(event.code, false);
     }
+    function releaseHeld() { releaseAllInputs(); }
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", releaseHeld);
@@ -476,7 +560,7 @@ export function ConsolePlayer({
       window.removeEventListener("blur", releaseHeld);
       releaseHeld();
     };
-  }, [handleKey, keyCaptureAction]);
+  }, [closeControlSettings, consoleId, controlsOpen, handleKey, keyCaptureAction, releaseAllInputs]);
 
   function sendCommand(command: "pause" | "resume" | "restart" | "save" | "load" | "settings") {
     postToFrame({ type: "pixzer-command", command });
@@ -819,7 +903,17 @@ export function ConsolePlayer({
         expectedBytes: sizeBytes,
         durationMs: Math.round(performance.now() - downloadStartedAt),
       });
-      if (!response.ok || !response.body) throw new Error("rom-load-failed");
+      if (!response.ok) {
+        if (response.status === 409) {
+          const result: unknown = await response.json().catch(() => null);
+          if (result && typeof result === "object" &&
+              "error" in result && result.error === "drive-reauthorization-required") {
+            throw new Error("drive-reauthorization-required");
+          }
+        }
+        throw new Error("rom-load-failed");
+      }
+      if (!response.body) throw new Error("rom-load-failed");
       const rom = await readExactRomBlob(
         response,
         sizeBytes,
@@ -914,14 +1008,16 @@ export function ConsolePlayer({
         return;
       }
       transitionPhase("error", "download-validation-failed", {
-        errorCode: caught instanceof Error && caught.message === "rom-load-failed" ? "rom-load-failed" : "integrity-or-network-failed",
+        errorCode: caught instanceof Error && ["rom-load-failed", "drive-reauthorization-required"].includes(caught.message)
+          ? caught.message
+          : "integrity-or-network-failed",
         ...(downloadStatusRef.current === null ? {} : { httpStatus: downloadStatusRef.current }),
         receivedBytes: downloadBytesRef.current,
         expectedBytes: sizeBytes,
       });
       setError(
-        caught instanceof Error && caught.message === "rom-load-failed"
-          ? safeError("rom-load-failed")
+        caught instanceof Error && ["rom-load-failed", "drive-reauthorization-required"].includes(caught.message)
+          ? safeError(caught.message)
           : "The authenticated download or integrity check failed. pixzer did not start the game with incomplete bytes.",
       );
     }
@@ -946,11 +1042,9 @@ export function ConsolePlayer({
     abortRef.current?.abort();
     launchRef.current = null;
     frameRef.current?.remove();
-    for (const code of pressedKeysRef.current) {
-      const action = Object.entries(keyboardBindings).find(([, assigned]) => assigned === code)?.[0];
-      if (action) sendAction(action, false);
-    }
-    pressedKeysRef.current.clear();
+    releaseAllInputs();
+    setControlsOpen(false);
+    pausedRef.current = false;
     setPaused(false);
     transitionPhase("idle", "player-stopped");
     setError(null);
@@ -986,23 +1080,48 @@ export function ConsolePlayer({
   };
   // Keep the setup/progress surface available until a core is actually ready.
   // The stored preference is applied again after a reload reaches ready.
-  const soloView = playerView === "solo" && phase === "ready";
-  const isHandheld = consoleId === "gb" || consoleId === "gbc";
-  const deviceName: Record<ConsoleId, string> = {
-    gb: "GAME BOY",
-    gbc: "GAME BOY COLOR",
-    gba: "GAME BOY ADVANCE",
-    nds: "NINTENDO DS",
-    n64: "NINTENDO 64 CONTROLLER",
-  };
-  function setDisplayMode(mode: "solo" | "full") {
-    if (mode !== playerView) {
-      for (const code of pressedKeysRef.current) {
-        const action = actionForKeyboardCode(consoleId, keyboardBindingsRef.current, code);
-        if (action) sendAction(action, false);
+  const soloView = (consoleId === "gb" ? gbVisualMode === "solo" : playerView === "solo") && phase === "ready";
+  const compactReadyView = consoleId === "gb" && phase === "ready";
+  function setShellColor(value: string) {
+    const next = normalizeConsoleShellColor(consoleId, value);
+    try {
+      window.localStorage.setItem(shellColorKey, next);
+      window.dispatchEvent(new Event("pixzer-control-preferences"));
+    } catch {
+      setNotice("This browser could not save the shell color preference. The current color remains active.");
+    }
+  }
+  function setControlLabelPreference(value: string) {
+    const next: ControlLabelMode | null = normalizeControlLabelMode(value);
+    if (!next) return;
+    try {
+      window.localStorage.setItem(controlLabelKey, next);
+      window.dispatchEvent(new Event("pixzer-control-preferences"));
+    } catch {
+      setNotice("This browser could not save the control label preference. The current setting remains active.");
+    }
+  }
+  function updateSkinControlsPreference(patch: { opacity?: number; visible?: boolean }) {
+    let current: { opacity?: number; visible?: boolean } = { opacity: 0.68, visible: true };
+    try {
+      const parsed: unknown = JSON.parse(window.localStorage.getItem(skinControlsKey) ?? "null");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const value = parsed as Record<string, unknown>;
+        current = {
+          opacity: typeof value.opacity === "number" && Number.isFinite(value.opacity) ? Math.max(0.2, Math.min(1, value.opacity)) : 0.68,
+          visible: typeof value.visible === "boolean" ? value.visible : true,
+        };
       }
-      pressedKeysRef.current.clear();
-      for (const action of controlActions) sendAction(action.id, false);
+      window.localStorage.setItem(skinControlsKey, JSON.stringify({ ...current, ...patch }));
+      window.dispatchEvent(new Event("pixzer-control-preferences"));
+    } catch {
+      setNotice("This browser could not save the skin preference. The current setting remains active.");
+    }
+  }
+  function setDisplayMode(mode: "solo" | "full" | "modern" | "classic" | "transparent") {
+    const currentMode = consoleId === "gb" ? gbVisualMode : playerView;
+    if (mode !== currentMode) {
+      releaseAllInputs();
       if (consoleId === "n64") for (const index of [16, 17, 18, 19, 20, 21, 22, 23]) sendInput(index, 0);
     }
     try {
@@ -1013,14 +1132,18 @@ export function ConsolePlayer({
     }
     if (mode === "solo" && notice?.startsWith("Verified game cached on this device.")) setNotice(null);
     setSoloMenuOpen(false);
+    containerRef.current?.focus({ preventScroll: true });
   }
   return (
     <section
-      className="space-y-4"
+      className="space-y-4 focus-visible:outline-none"
       aria-labelledby="console-player-heading"
       data-player-hydrated={clientReady ? "true" : "false"}
+      data-keyboard-input-surface={phase === "ready" ? "true" : "false"}
+      ref={containerRef}
+      tabIndex={0}
     >
-      {!soloView && <div className="flex flex-wrap items-end justify-between gap-3">
+      {!soloView && !compactReadyView && <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-[.2em] text-accent">
             {coreConfig.systemName} · browser preview
@@ -1057,7 +1180,7 @@ export function ConsolePlayer({
         </div>
       </div>}
 
-      {!soloView && <div className="rounded-2xl border border-token bg-surface-soft p-4">
+      {!soloView && !compactReadyView && <div className="rounded-2xl border border-token bg-surface-soft p-4">
         <p className="text-sm font-medium">Emulator core</p>
         <p className="mt-2 text-xs text-muted">
           Pinned {coreConfig.displayName} core · experimental and not yet
@@ -1124,40 +1247,45 @@ export function ConsolePlayer({
       </div>}
 
       {(phase === "launching" || phase === "loading" || phase === "ready") && (
-        <div data-player-view={playerView} className={`${isFullscreen ? "h-full w-full overflow-y-auto bg-black p-3" : "mx-auto w-full"} ${soloView ? "max-w-6xl" : isHandheld ? "max-w-xl" : consoleId === "gba" ? "max-w-5xl" : consoleId === "nds" ? "max-w-2xl" : "max-w-6xl"}`} ref={containerRef}>
-          {phase === "ready" && <div className={`mb-2 flex flex-wrap items-center justify-between gap-2 ${soloView ? "rounded-xl border border-token bg-surface px-2 py-1.5" : ""}`}>
-            <fieldset aria-label="Display mode" className="flex items-center gap-1 rounded-xl border border-token bg-surface p-1">
+        <div data-player-view={playerView} className={`${isFullscreen ? "h-full w-full overflow-y-auto bg-black p-3" : "mx-auto w-full"} ${soloView ? "max-w-6xl" : consoleId === "gb" || consoleId === "gbc" ? "max-w-xl" : consoleId === "gba" ? "max-w-5xl" : consoleId === "nds" ? "max-w-2xl" : "max-w-6xl"}`} ref={containerRef} tabIndex={-1}>
+          {phase === "ready" && consoleId !== "gb" && <div className={`mb-2 flex flex-wrap items-center justify-between gap-2 ${soloView ? "rounded-xl border border-token bg-surface px-2 py-1.5" : ""}`}>
+            <fieldset aria-label="Display mode" className="flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-token bg-surface p-1">
               <legend className="sr-only">Display mode</legend>
               <button aria-pressed={soloView} className={`min-h-9 rounded-lg px-3 text-sm ${soloView ? "bg-accent font-semibold text-[var(--accent-contrast)]" : "text-muted"}`} onClick={() => setDisplayMode("solo")} type="button">Solo juego</button>
               <button aria-pressed={!soloView} className={`min-h-9 rounded-lg px-3 text-sm ${!soloView ? "bg-accent font-semibold text-[var(--accent-contrast)]" : "text-muted"}`} onClick={() => setDisplayMode("full")} type="button">Interfaz completa</button>
             </fieldset>
-            {soloView && <div className="flex items-center gap-2">
-              <button aria-expanded={soloMenuOpen} className="min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => setSoloMenuOpen((open) => !open)} type="button">{soloMenuOpen ? "Ocultar menú" : "Menú del juego"}</button>
-              <button aria-expanded={soloTouchControlsOpen} className="min-h-9 rounded-lg border border-token px-3 text-xs sm:hidden" onClick={() => setSoloTouchControlsOpen((open) => !open)} type="button">{soloTouchControlsOpen ? "Ocultar controles táctiles" : "Controles táctiles"}</button>
-            </div>}
+            {!soloView && <label className="flex min-h-10 items-center gap-2 rounded-xl border border-token bg-surface px-3 text-sm">
+              <span>Shell color</span>
+              <select aria-label="Console shell color" className="max-w-36 bg-transparent text-sm font-medium" data-testid="console-shell-color" onChange={(event) => setShellColor(event.currentTarget.value)} value={shellColor}>
+                {shellColors.map((color) => <option key={color.id} value={color.id}>{color.label}</option>)}
+              </select>
+            </label>}
+            {soloView && <div className="flex items-center gap-2"><button aria-expanded={soloMenuOpen} className="min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => setSoloMenuOpen((open) => !open)} type="button">{soloMenuOpen ? "Ocultar menú" : "Menú del juego"}</button></div>}
           </div>}
-          {phase === "ready" && soloView && soloMenuOpen && <nav aria-label="Game menu" className="mb-2 flex flex-wrap gap-2 rounded-xl border border-token bg-surface p-2">
+          {phase === "ready" && consoleId !== "gb" && soloView && soloMenuOpen && <nav aria-label="Game menu" className="mb-2 flex flex-wrap gap-2 rounded-xl border border-token bg-surface p-2">
             <a className="inline-flex min-h-10 items-center rounded-lg border border-token px-3 text-sm" href="/library">My Library</a>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={stopGame} type="button">Stop player</button>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("save")} type="button">Save state</button>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("load")} type="button">Load state</button>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => void toggleFullscreen()} type="button">{isFullscreen ? "Exit fullscreen" : "Fullscreen"}</button>
-            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => { setControlsOpen((open) => !open); sendCommand("settings"); }} type="button">Configure controls</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={openControlSettings} type="button">Configure controls</button>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => setDisplayMode("full")} type="button">Interfaz completa</button>
           </nav>}
-          {phase === "ready" && !soloView && <div className="mb-2 flex flex-wrap gap-2" aria-label="Game actions">
-            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => { const next = !paused; sendCommand(next ? "pause" : "resume"); setPaused(next); }} type="button">{paused ? "Resume" : "Pause"}</button>
-            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("save")} type="button">Save state</button>
-            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("load")} type="button">Load state</button>
-            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => { if (window.confirm("Restart this game? The original Drive file will not change.")) sendCommand("restart"); }} type="button">Restart</button>
-            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => void toggleFullscreen()} type="button">{isFullscreen ? "Exit fullscreen" : "Fullscreen"}</button>
-            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => { setControlsOpen((open) => !open); sendCommand("settings"); }} type="button">Configure controls</button>
-            <a className="inline-flex min-h-10 items-center rounded-lg border border-token px-3 text-sm" href="/library">My Library</a>
-          </div>}
-          {controlsOpen && phase === "ready" && <section className="mb-3 rounded-2xl border border-token bg-surface-soft p-4" aria-label="Configure controls">
+          {phase === "ready" && consoleId !== "gb" && !soloView && <div className="mb-2 flex justify-end"><button aria-expanded={soloMenuOpen} className="min-h-9 rounded-xl border border-token bg-surface px-3 text-xs font-semibold" onClick={() => setSoloMenuOpen((open) => !open)} type="button">{soloMenuOpen ? "Cerrar menú" : "Menú"}</button></div>}
+          {phase === "ready" && consoleId !== "gb" && !soloView && soloMenuOpen && <nav aria-label="Game menu" className="mb-2 grid grid-cols-2 gap-2 rounded-xl border border-token bg-surface p-2 sm:grid-cols-4">
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => { const next = !paused; sendCommand(next ? "pause" : "resume"); pausedRef.current = next; setPaused(next); }} type="button">{paused ? "Continuar" : "Pausar"}</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("save")} type="button">Guardar partida</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("load")} type="button">Cargar partida</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => { if (window.confirm("Restart this game? The original Drive file will not change.")) sendCommand("restart"); }} type="button">Reiniciar</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => void toggleFullscreen()} type="button">{isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}</button>
+            <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={openControlSettings} type="button">Configurar controles</button>
+            <a className="inline-flex min-h-10 items-center justify-center rounded-lg border border-token px-3 text-sm" href="/library">Volver a biblioteca</a>
+          </nav>}
+          {controlsOpen && phase === "ready" && consoleId !== "gb" && <section className="mb-3 rounded-2xl border border-token bg-surface-soft p-4" aria-label="Configure controls">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><h3 className="font-semibold">Configure controls</h3><p className="text-xs text-muted">Choose an action, then press an unused key. Changes are saved on this device for your account and console.</p></div>
-              <button className="min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => { setKeyConflict(null); setKeyCaptureAction(null); keyboardBindingsRef.current = defaultBindings; try { window.localStorage.setItem(keyStorageKey, JSON.stringify(defaultBindings)); window.dispatchEvent(new Event("pixzer-control-preferences")); } catch { setKeyConflict("This browser could not save the control preference locally."); } }} type="button">Restore defaults</button>
+
+            <button className="min-h-9 rounded-lg border border-token px-3 text-xs" onClick={restoreControlDefaults} type="button">Restore defaults</button>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {controlActions.map((action) => <button aria-pressed={keyCaptureAction === action.id} className={`flex min-h-11 items-center justify-between gap-2 rounded-lg border px-3 text-left text-sm ${keyCaptureAction === action.id ? "border-accent" : "border-token"}`} key={action.id} onClick={() => { setKeyConflict(null); setKeyCaptureAction(action.id); }} type="button"><span>{action.label}</span><kbd className="rounded border border-token bg-surface px-2 py-1 text-xs">{keyCaptureAction === action.id ? "Press key…" : keyLabel(keyboardBindings[action.id] ?? "")}</kbd></button>)}
@@ -1177,50 +1305,68 @@ export function ConsolePlayer({
               </div>
             </fieldset>}
             {keyConflict && <p className="mt-2 text-sm text-accent" role="alert">{keyConflict}</p>}
-            <button className="mt-3 min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => sendCommand("settings")} type="button">Open EmulatorJS gamepad settings</button>
+            <button className="mt-3 min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => closeControlSettings(true)} type="button">Save control mappings</button>
           </section>}
-          <div data-console-shell={soloView ? "solo" : consoleId} className={`overflow-hidden ${soloView ? "rounded-lg border-0 bg-transparent p-0 shadow-none" : isHandheld ? consoleId === "gbc" ? "rounded-[2.8rem] border border-[#49496c] bg-[#777b99] px-4 pb-5 pt-5 shadow-[0_22px_55px_-24px_rgba(0,0,0,.65)] dark:border-[#77728f] dark:bg-[#464459] sm:px-8 sm:pb-8" : "rounded-[2.8rem] border border-black/25 bg-[#d3d4ce] px-4 pb-5 pt-5 shadow-[0_22px_55px_-24px_rgba(0,0,0,.65)] dark:bg-[#292929] sm:px-8 sm:pb-8" : consoleId === "gba" ? "rounded-[2.5rem] border border-black/20 bg-[#4b5666] p-4 shadow-[0_22px_55px_-24px_rgba(0,0,0,.7)] sm:p-7" : consoleId === "n64" ? "rounded-[2rem] border border-[#161616] bg-[#242424] p-3 shadow-xl sm:p-5" : "rounded-[2rem] border border-token bg-surface-soft p-3 shadow-xl sm:p-5"}`}>
-            {!soloView && <div aria-hidden="true" className={`mb-3 flex items-center justify-between px-2 text-[10px] font-semibold tracking-[.24em] ${consoleId === "n64" ? "text-white/75" : "text-[#42443f] dark:text-[#d8d8d2]"}`}><span>PIXZER</span><span>{deviceName[consoleId]}</span></div>}
-            <div data-console-screen={consoleId} className={`${soloView ? "" : isHandheld ? "mx-auto max-w-[22rem] rounded-[1.2rem] border-[8px] border-[#43453f] bg-black p-1.5 shadow-inner sm:border-[10px]" : consoleId === "gba" ? "mx-auto max-w-[44rem] rounded-[1.2rem] border-[8px] border-[#252b35] bg-black p-1.5 shadow-inner sm:border-[10px]" : consoleId === "nds" ? "mx-auto max-w-[34rem] rounded-[1rem] border-[7px] border-[#343434] bg-black p-1 shadow-inner sm:border-[9px]" : "mx-auto max-w-[58rem] rounded-xl border border-white/10 bg-black p-2 shadow-2xl sm:p-4"}`}>
-              <iframe
-                allow="autoplay; fullscreen; gamepad; screen-wake-lock"
-                allowFullScreen
-                className="mx-auto block h-auto w-full border-0 bg-black"
-                key={frameNonce}
-                onLoad={onFrameLoad}
-                ref={frameRef}
-                referrerPolicy="origin"
-                sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"
-                src={`${playerOrigin}/player-frame.html`}
-                style={{
-                  aspectRatio: displayRatio[consoleId],
-                  imageRendering: "pixelated",
-                  maxWidth: consoleId === "nds"
-                    ? `min(100%, ${soloView ? "54.67vh" : "44vh"})`
-                    : consoleId === "n64"
-                      ? `min(100%, ${soloView ? "109vh" : "88vh"})`
-                      : undefined,
-                }}
-                title={`${coreConfig.systemName} game ${title}`}
-              />
-            </div>
-            {phase === "ready" && <div className={`${soloView ? soloTouchControlsOpen ? "flex sm:hidden" : "hidden" : "flex"} mt-4 flex-wrap items-center justify-between gap-4 rounded-2xl border border-black/10 bg-[#c6c8c1] p-3 dark:border-white/10 dark:bg-[#181818] sm:p-5 ${consoleId === "n64" ? "mx-auto max-w-4xl rounded-[2.4rem] bg-[#e6e4dc] dark:bg-[#333]" : ""}`}>
-              <DPad bindings={keyboardBindings} onInput={sendAction} />
-              <div className="order-3 flex min-w-full flex-1 justify-center gap-3 sm:order-2 sm:min-w-0">
-                {controlActions.filter((action) => ["select", "start"].includes(action.id)).map((action) => <ControlButton action={action} binding={keyboardBindings[action.id]} key={action.id} onInput={sendAction} small />)}
-              </div>
-              <div className="order-2 flex flex-wrap items-center justify-center gap-3 sm:order-3">
-                {controlActions.filter((action) => ["a", "b", "x", "y", "l", "r", "z"].includes(action.id)).map((action) => <ControlButton action={action} binding={keyboardBindings[action.id]} key={action.id} onInput={sendAction} />)}
-              </div>
-              {consoleId === "n64" && <><AnalogStick bindings={keyboardBindings} onInput={sendInput} /><N64CButtons actions={controlActions} bindings={keyboardBindings} onInput={sendAction} /></>}
+          {controlsOpen && phase === "ready" && consoleId === "gb" && <ControlSettingsDialog actions={controlActions} captureAction={keyCaptureAction} consoleId={consoleId} gamepadBindings={gamepadDraft} keyboardBindings={keyboardDraft} message={controlDialogMessage} onCancel={() => closeControlSettings(false)} onCapture={(action) => { setPendingControlConflict(null); setControlDialogMessage(null); setKeyCaptureAction(action); }} onGamepadChange={updateGamepadDraft} onResolveConflict={resolveControlConflict} onRestoreDefaults={restoreControlDefaults} onSave={() => closeControlSettings(true)} pendingConflict={pendingControlConflict} />}
+          <ConsoleHardware
+            actions={controlActions}
+            bindings={keyboardBindings}
+            consoleId={consoleId}
+            onAction={sendAction}
+            onAnalog={sendInput}
+            visualMode={consoleId === "gb" ? gbVisualMode : "legacy"}
+            visualPressedActions={visualPressedActions}
+            playerActive={phase === "ready" && !paused}
+            screen={<iframe
+              allow="autoplay; fullscreen; gamepad; screen-wake-lock"
+              allowFullScreen
+              className="mx-auto block h-auto w-full border-0 bg-black"
+              key={frameNonce}
+              onLoad={onFrameLoad}
+              ref={frameRef}
+              referrerPolicy="origin"
+              sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"
+              src={`${playerOrigin}/player-frame.html`}
+              style={{ aspectRatio: displayRatio[consoleId], imageRendering: "pixelated", maxWidth: consoleId === "nds" ? `min(100%, ${soloView ? "54.67vh" : "44vh"})` : consoleId === "n64" ? `min(100%, ${soloView ? "109vh" : "88vh"})` : undefined }}
+              title={`${coreConfig.systemName} game ${title}`}
+            />}
+            shellColor={shellColor}
+            solo={soloView}
+            touchOpen={soloTouchControlsOpen}
+            transparencyPreferenceKey={skinControlsKey}
+            controlLabelMode={controlLabelMode}
+          />
+          {phase === "ready" && consoleId === "gb" && <>
+            <button aria-expanded={soloMenuOpen} aria-label={soloMenuOpen ? "Close game menu" : "Open game menu"} className="fixed right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] z-[55] grid size-11 place-items-center rounded-full border border-white/15 bg-black/50 text-white shadow-lg backdrop-blur-md" data-testid="immersive-game-menu-toggle" onClick={() => setSoloMenuOpen((open) => !open)} type="button"><span aria-hidden="true">{soloMenuOpen ? "×" : "⋯"}</span></button>
+            {soloMenuOpen && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-5" data-testid="immersive-game-menu" onClick={() => setSoloMenuOpen(false)}>
+              <section aria-label="Game menu" aria-modal="true" className="max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-token bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-text shadow-2xl sm:rounded-3xl sm:p-6" onClick={(event) => event.stopPropagation()} role="dialog">
+                <div className="mb-4 flex items-start justify-between gap-3"><div><p className="text-[10px] font-semibold uppercase tracking-[.16em] text-accent">pixzer · Game Boy</p><h2 className="mt-1 text-lg font-semibold">{title}</h2></div><button aria-label="Close game menu" className="grid size-10 shrink-0 place-items-center rounded-full border border-token" onClick={() => setSoloMenuOpen(false)} type="button">×</button></div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <button className="min-h-11 rounded-xl bg-accent px-3 text-sm font-semibold text-[var(--accent-contrast)]" onClick={() => { sendCommand("resume"); pausedRef.current = false; setPaused(false); setSoloMenuOpen(false); }} type="button">Continuar</button>
+                  <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => sendCommand("save")} type="button">Guardar partida</button>
+                  <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => sendCommand("load")} type="button">Cargar partida</button>
+                  <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => { if (window.confirm("¿Reiniciar esta partida?")) { sendCommand("restart"); setSoloMenuOpen(false); } }} type="button">Reiniciar</button>
+                  <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => { openControlSettings(); setSoloMenuOpen(false); }} type="button">Configurar controles</button>
+                  <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => void toggleFullscreen()} type="button">{isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}</button>
+                  {gbVisualMode === "solo" && <button aria-pressed={soloTouchControlsOpen} className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => setSoloTouchControlsOpen((open) => !open)} type="button">{soloTouchControlsOpen ? "Ocultar controles táctiles" : "Mostrar controles táctiles"}</button>}
+                </div>
+                <div className="mt-4 grid gap-3 rounded-2xl border border-token p-3 sm:grid-cols-2">
+                  <label className="grid gap-1 text-xs font-medium">Skin<select aria-label="Game Boy skin" className="min-h-10 rounded-lg border border-token bg-surface px-2 text-sm" onChange={(event) => { const mode = event.currentTarget.value; if (mode === "modern" || mode === "classic" || mode === "transparent" || mode === "solo") { setDisplayMode(mode); setSoloMenuOpen(false); } }} value={gbVisualMode}><option value="modern">Moderno</option><option value="classic">Clásico</option><option value="transparent">Transparente</option><option value="solo">Solo juego</option></select></label>
+                  <label className="grid gap-1 text-xs font-medium">Color<select aria-label="Console shell color" className="min-h-10 rounded-lg border border-token bg-surface px-2 text-sm" data-testid="console-shell-color" onChange={(event) => setShellColor(event.currentTarget.value)} value={shellColor}>{shellColors.map((color) => <option key={color.id} value={color.id}>{color.label}</option>)}</select></label>
+                  <label className="grid gap-1 text-xs font-medium sm:col-span-2">Etiquetas de controles<select aria-label="Etiquetas de controles" className="min-h-10 rounded-lg border border-token bg-surface px-2 text-sm" data-testid="control-label-mode" onChange={(event) => setControlLabelPreference(event.currentTarget.value)} value={controlLabelMode}><option value="console">Botones de consola</option><option value="keys">Teclas asignadas</option><option value="both">Botones y teclas</option><option value="none">Sin etiquetas</option></select></label>
+                  {gbVisualMode === "transparent" && <label className="grid gap-1 text-xs font-medium sm:col-span-2">Opacidad de controles<input aria-label="Control opacity" className="w-full accent-[var(--accent)]" max="100" min="20" onChange={(event) => updateSkinControlsPreference({ opacity: Number(event.currentTarget.value) / 100 })} type="range" value={(() => { try { const value: unknown = JSON.parse(window.localStorage.getItem(skinControlsKey) ?? "null"); return value && typeof value === "object" && "opacity" in value && typeof value.opacity === "number" ? Math.round(value.opacity * 100) : 68; } catch { return 68; } })()} /></label>}
+                  {gbVisualMode !== "solo" && <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => updateSkinControlsPreference({ visible: true })} type="button">Mostrar controles</button>}
+                  {gbVisualMode !== "solo" && <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => updateSkinControlsPreference({ visible: false })} type="button">Ocultar controles</button>}
+                </div>
+                <div className="mt-4 border-t border-token pt-3"><a className="flex min-h-11 items-center rounded-xl px-3 text-sm text-muted hover:bg-surface-soft hover:text-text" href="/library">Volver a la biblioteca</a></div>
+              </section>
             </div>}
-            {phase === "ready" && !soloView && <p className="mt-3 text-center text-xs text-muted">{deviceName[consoleId]} · hold controls for continuous input</p>}
-            {phase === "ready" && soloView && <p className="sr-only" aria-live="polite">Solo game view. Keyboard and physical controller inputs remain enabled.</p>}
-          </div>
+          </>}
+          {phase === "ready" && soloView && <p className="sr-only" aria-live="polite">Solo game view. Keyboard and physical controller inputs remain enabled.</p>}
           {phase === "ready" && soloView && notice && <p className="mt-2 text-center text-xs text-muted" role="status">{saveBusy ? "Saving locally… " : ""}{notice}</p>}
         </div>
       )}
-      {!soloView && <p className="text-xs leading-5 text-subtle">
+      {!soloView && !compactReadyView && <p className="text-xs leading-5 text-subtle">
         ROM bytes load through pixzer&apos;s authenticated, integrity-checked
         download route and are passed only to this cross-origin browser frame.
         Emulator assets are served from pixzer&apos;s separate player origin.

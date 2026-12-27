@@ -67,7 +67,8 @@ if ($typedProjectRef -cne $expectedProjectRef) {
 $pgTestFiles = @(
   (Join-Path $PSScriptRoot '..\supabase\tests\0002_auth_rls.test.sql'),
   (Join-Path $PSScriptRoot '..\supabase\tests\0003_profile_provisioning.test.sql'),
-  (Join-Path $PSScriptRoot '..\supabase\tests\0004_private_game_uploads.test.sql')
+  (Join-Path $PSScriptRoot '..\supabase\tests\0004_private_game_uploads.test.sql'),
+  (Join-Path $PSScriptRoot '..\supabase\tests\0005_google_drive_storage.test.sql')
 )
 $expectedTestCounts = @()
 foreach ($pgTestFile in $pgTestFiles) {
