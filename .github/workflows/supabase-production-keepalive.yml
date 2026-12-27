@@ -1,0 +1,139 @@
+name: Supabase production project keep-alive
+
+on:
+  schedule:
+    # Run 43 minutes past every eighth hour, offset from the test workflow.
+    - cron: "43 */8 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: supabase-production-keepalive
+  cancel-in-progress: false
+
+jobs:
+  read-only-probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: pixzer-production
+    steps:
+      - name: Verify production target and execute read-only SQL RPC
+        id: probe
+        env:
+          PIXZER_PROD_SUPABASE_URL: ${{ secrets.PIXZER_PROD_SUPABASE_URL }}
+          PIXZER_PROD_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PIXZER_PROD_SUPABASE_PUBLISHABLE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+
+          const expectedProjectRef = "pxxtzjpjtigikolauxwc";
+          const expectedOrigin = `https://${expectedProjectRef}.supabase.co`;
+
+          function setFailureClass(value) {
+            if (process.env.GITHUB_OUTPUT) {
+              appendFileSync(process.env.GITHUB_OUTPUT, `failure_class=${value}\n`);
+            }
+          }
+
+          function fail(failureClass, message) {
+            setFailureClass(failureClass);
+            console.error(`::error title=Supabase ${failureClass}::${message}`);
+            process.exitCode = 1;
+          }
+
+          const urlValue = process.env.PIXZER_PROD_SUPABASE_URL?.trim();
+          const key = process.env.PIXZER_PROD_SUPABASE_PUBLISHABLE_KEY?.trim();
+
+          if (!urlValue || !key) {
+            fail("CONFIGURATION", "Required production-project environment secrets are missing.");
+          } else {
+            let url;
+            try {
+              url = new URL(urlValue);
+            } catch {
+              fail("CONFIGURATION", "Supabase URL is not a valid HTTPS project URL.");
+            }
+
+            if (url && (url.origin !== expectedOrigin || !["", "/"].includes(url.pathname) || url.search || url.hash || url.username || url.password)) {
+              fail("CONFIGURATION", "Supabase URL does not match the authorized production project.");
+            }
+
+            const legacyRole = (() => {
+              const payloadPart = key.split(".")[1];
+              if (!payloadPart) return null;
+              try {
+                return JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8")).role ?? null;
+              } catch {
+                return null;
+              }
+            })();
+            const publishableKey = /^sb_publishable_[A-Za-z0-9_-]{12,}$/.test(key);
+            if (!publishableKey && legacyRole !== "anon") {
+              fail("CONFIGURATION", "Only a publishable key or legacy anon key is permitted.");
+            }
+
+            if (process.exitCode !== 1) {
+              let response;
+              try {
+                response = await fetch(`${expectedOrigin}/rest/v1/rpc/pixzer_keepalive_probe`, {
+                  method: "POST",
+                  headers: {
+                    apikey: key,
+                    "content-type": "application/json",
+                    accept: "application/json",
+                  },
+                  body: "{}",
+                  cache: "no-store",
+                  redirect: "error",
+                  signal: AbortSignal.timeout(15_000),
+                });
+              } catch {
+                fail("CONNECTIVITY", "Could not reach the production Supabase RPC endpoint.");
+              }
+
+              if (response) {
+                if (response.status === 401 || response.status === 403) {
+                  fail("AUTHENTICATION", `Supabase rejected the public key or the anon EXECUTE grant (HTTP ${response.status}).`);
+                } else if (!response.ok) {
+                  fail("SQL_EXECUTION", `Read-only RPC failed with HTTP ${response.status}; verify the function and PostgREST schema cache.`);
+                } else {
+                  let result;
+                  try {
+                    result = await response.json();
+                  } catch {
+                    fail("SQL_EXECUTION", "Read-only RPC response was not valid JSON.");
+                  }
+
+                  if (process.exitCode !== 1 && result !== 1) {
+                    fail("SQL_EXECUTION", "Read-only RPC returned an unexpected result.");
+                  } else if (process.exitCode !== 1) {
+                    setFailureClass("none");
+                    console.log(`Read-only SQL RPC succeeded for project ${expectedProjectRef}.`);
+                  }
+                }
+              }
+            }
+          }
+          NODE
+
+      - name: Report result
+        if: always()
+        env:
+          PROBE_OUTCOME: ${{ steps.probe.outcome }}
+          FAILURE_CLASS: ${{ steps.probe.outputs.failure_class || 'unknown' }}
+        shell: bash
+        run: |
+          {
+            echo "## Supabase production keep-alive"
+            echo
+            echo "- Project: \`pxxtzjpjtigikolauxwc\`"
+            echo "- Read-only RPC: \`${PROBE_OUTCOME}\`"
+            echo "- Diagnostic class: \`${FAILURE_CLASS}\`"
+            if [[ "$PROBE_OUTCOME" != "success" ]]; then
+              echo "- Action: inspect the probe classification, verify the production URL and public key secrets, and confirm anon EXECUTE access. No credential values are logged."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

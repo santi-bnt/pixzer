@@ -27,6 +27,7 @@ const migrationMap = [
   ["0005_google_drive_upload_leases.sql", "20261125000003_google_drive_upload_leases.sql"],
   ["0006_drive_user_rate_limits.sql", "20261125000004_drive_user_rate_limits.sql"],
   ["20261129023110_smart_game_library_metadata_and_content_dedup.sql", "20261125000005_smart_game_library_metadata_and_content_dedup.sql"],
+  ["20261227062209_pixzer_production_keepalive_probe.sql", "20261227062209_pixzer_production_keepalive_probe.sql"],
 ];
 const testSupportMigrationMap = [
   ["pixzer_keepalive_probe.sql", "20261125000006_pixzer_test_keepalive_probe.sql"],
