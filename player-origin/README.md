@@ -15,10 +15,10 @@ Source commit, fixed Emscripten image and apt snapshot, RGBDS source, build reci
 Generate the isolated package with:
 
 ```powershell
-./scripts/package-sameboy-player.ps1 -AllowedParentOrigin 'https://<exact-preview-origin>'
+./scripts/package-sameboy-player.ps1 -OutputDirectory 'artifacts/sameboy-build/sameboy-prod-preview-review'
 ```
 
-It writes `artifacts/sameboy-build/deploy`, validates the committed runtime hashes, and excludes ROMs, firmware, EmulatorJS, Gambatte, and other cores. Wildcard parent origins are rejected.
+It validates the committed runtime hashes, excludes ROMs, firmware, EmulatorJS, Gambatte, and other cores, and uses the exact Production/authorized-Preview allowlist from `player-origin/allowed-parent-origins.json`. Wildcard parent origins are rejected. Choose a new output directory; the script refuses to overwrite an existing artifact.
 
 For a local review of restoring the existing EmulatorJS route, run:
 

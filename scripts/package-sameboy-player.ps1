@@ -1,15 +1,17 @@
 param(
+  [string]$OutputDirectory = "artifacts/sameboy-build/deploy",
   [string]$AllowedParentOrigin = ""
 )
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$outputPath = [IO.Path]::GetFullPath((Join-Path $repoRoot "artifacts/sameboy-build/deploy"))
-$expectedPath = [IO.Path]::GetFullPath((Join-Path $repoRoot "artifacts/sameboy-build/deploy"))
-if (-not [string]::Equals($outputPath, $expectedPath, [StringComparison]::OrdinalIgnoreCase)) {
-  throw "Deployment output path escaped its fixed artifact directory."
+$artifactsRoot = [IO.Path]::GetFullPath((Join-Path $repoRoot "artifacts/sameboy-build"))
+$outputPath = [IO.Path]::GetFullPath((Join-Path $repoRoot $OutputDirectory))
+if (-not $outputPath.StartsWith($artifactsRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+  throw "SameBoy package output must stay below artifacts/sameboy-build."
 }
 
+$parentOrigins = @()
 if ($AllowedParentOrigin) {
   $parentUri = $null
   if (-not [Uri]::TryCreate($AllowedParentOrigin, [UriKind]::Absolute, [ref]$parentUri) -or
@@ -17,15 +19,31 @@ if ($AllowedParentOrigin) {
       $AllowedParentOrigin -cne $parentUri.GetLeftPart([UriPartial]::Authority)) {
     throw "AllowedParentOrigin must be exactly one HTTPS origin without path, credentials, query, or fragment."
   }
-  $frameAncestors = "'self' $AllowedParentOrigin"
+  $parentOrigins = @($AllowedParentOrigin)
 } else {
-  # Safe review package: it cannot be framed by pixzer until the exact Preview
-  # origin is supplied by the owner and the artifact is rebuilt.
-  $frameAncestors = "'self'"
+  $allowlistPath = Join-Path $repoRoot "player-origin/allowed-parent-origins.json"
+  $allowlist = Get-Content -LiteralPath $allowlistPath -Raw | ConvertFrom-Json
+  if ($allowlist.schemaVersion -ne 1 -or -not ($allowlist.origins -is [array])) {
+    throw "The reviewed player parent allowlist has an invalid schema."
+  }
+  $parentOrigins = @($allowlist.origins)
 }
 
+foreach ($origin in $parentOrigins) {
+  $parentUri = $null
+  if (-not [Uri]::TryCreate($origin, [UriKind]::Absolute, [ref]$parentUri) -or
+      $parentUri.Scheme -ne "https" -or $parentUri.UserInfo -or $parentUri.PathAndQuery -ne "/" -or $parentUri.Fragment -or
+      $origin -cne $parentUri.GetLeftPart([UriPartial]::Authority) -or $origin.Contains("*") ) {
+    throw "Each parent allowlist entry must be one canonical HTTPS origin without credentials, path, query, fragment, or wildcard."
+  }
+}
+if (($parentOrigins | Select-Object -Unique).Count -ne $parentOrigins.Count) {
+  throw "The player parent allowlist must not contain duplicate origins."
+}
+$frameAncestors = "'self'" + $(if ($parentOrigins.Count) { " " + ($parentOrigins -join " ") } else { "" })
+
 if (Test-Path -LiteralPath $outputPath) {
-  Remove-Item -LiteralPath $outputPath -Recurse -Force
+  throw "Refusing to replace existing SameBoy artifact: $outputPath. Choose a new OutputDirectory."
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $outputPath "public/sameboy"), (Join-Path $outputPath "public/licenses") | Out-Null
 
@@ -41,6 +59,9 @@ Copy-Item -LiteralPath (Join-Path $publicSource "licenses/SameBoy-MIT.txt") -Des
 Copy-Item -LiteralPath (Join-Path $publicSource "licenses/libretro-API-MIT.txt") -Destination (Join-Path $deployPublic "licenses")
 Copy-Item -LiteralPath (Join-Path $publicSource "licenses/Emscripten-LICENSE.txt") -Destination (Join-Path $deployPublic "licenses")
 Copy-Item -LiteralPath (Join-Path $repoRoot "player-origin/sameboy-build/DISTRIBUTION.md") -Destination $outputPath
+@{ schemaVersion = 1; origins = $parentOrigins } | ConvertTo-Json -Depth 3 | ForEach-Object {
+  [IO.File]::WriteAllText((Join-Path $outputPath "allowed-parent-origins.json"), $_, [Text.UTF8Encoding]::new($false))
+}
 
 $contentSecurityPolicy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors $frameAncestors; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob:; media-src blob: data:; worker-src 'self' blob:; object-src 'none'"
 $vercel = @{
@@ -86,7 +107,7 @@ import path from "node:path";
 
 const root = path.resolve("public");
 const expected = new Map([
-  ["sameboy/sameboy.js", [63878, "E07AE141D69C47BF61E26D8BE08D67D89F08B6A3B9EE265B06488AF776970A12"]],
+  ["sameboy/sameboy.js", [63877, "E5A681836379E38277D341B882DEE36E4B00001E388EC9EFA8246D067695DDC3"]],
   ["sameboy/sameboy.wasm", [233990, "C596516078D861D64A7004A2BD8A0CABD94C724F74D4BFBD767914DDE4A6930B"]],
   ["sameboy/sameboy-runtime.mjs", [7168, "5575F0694787EFD47CDF5B5F461F4B35E960464789C8A2E21039FC6AF9D11919"]],
 ]);
@@ -109,12 +130,18 @@ async function walk(directory) {
 const files = await walk(root);
 if (files.some((file) => /\.(?:gb|gbc|gba|nds|z64|n64|rom|bin)$/i.test(file))) throw new Error("ROM or firmware file found in deploy bundle.");
 if (files.some((file) => /gambatte|mgba|desmume|mupen|emulatorjs/i.test(file))) throw new Error("Blocked core/runtime found in deploy bundle.");
-console.log(`Verified isolated SameBoy deploy bundle: ${files.length} static files; no ROM, firmware, or blocked core.`);
+const allowedParents = JSON.parse(await readFile(path.join(path.dirname(root), "allowed-parent-origins.json"), "utf8"));
+if (allowedParents.schemaVersion !== 1 || !Array.isArray(allowedParents.origins) || allowedParents.origins.length > 2) throw new Error("Invalid parent-origin allowlist.");
+const vercelConfig = JSON.parse(await readFile(path.join(path.dirname(root), "vercel.json"), "utf8"));
+const csp = vercelConfig.headers.find((rule) => rule.source === "/(.*)")?.headers.find((header) => header.key === "Content-Security-Policy")?.value;
+const ancestors = csp?.match(/frame-ancestors ([^;]+)/)?.[1]?.split(/\s+/);
+if (JSON.stringify(ancestors) !== JSON.stringify(["'self'", ...allowedParents.origins]) || csp.includes("*")) throw new Error("CSP frame-ancestors does not match the exact allowlist.");
+console.log(`Verified isolated SameBoy package: ${files.length} static files, exact frame-ancestors; no ROM, firmware, or other core.`);
 '@
 [IO.File]::WriteAllText(
   (Join-Path $outputPath "verify-bundle.mjs"),
   $verifyScript,
   [Text.UTF8Encoding]::new($false)
 )
-Write-Output "Created minimal SameBoy candidate at $outputPath"
-if (-not $AllowedParentOrigin) { Write-Warning "CSP allows only 'self'. Supply the exact Preview HTTPS origin before deployment." }
+Write-Output "Created isolated SameBoy package at $outputPath"
+Write-Output "Parent origins: $($parentOrigins -join ', ')"

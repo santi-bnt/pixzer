@@ -30,6 +30,10 @@ sha256sum /work/out/sameboy.js /work/out/sameboy.wasm /work/out/sameboy-runtime.
 '@
 
 $containerScript = $containerScript.Replace("/work/out", $containerOutput)
+# PowerShell here-strings are CRLF on Windows. Bash running in the Linux
+# container treats the carriage return at `set -euo pipefail` as part of the
+# option and exits before the pinned source build starts.
+$containerScript = $containerScript.Replace("`r`n", "`n")
 $encodedScript = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($containerScript))
 $dockerCommand = "echo '$encodedScript' | base64 -d | bash"
 docker run --rm --volume "${repoRoot}:/work" --workdir /work --entrypoint bash pixzer-sameboy-builder:emsdk-3.1.64 -lc $dockerCommand

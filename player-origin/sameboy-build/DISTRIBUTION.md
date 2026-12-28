@@ -9,14 +9,14 @@ This package is the Game Boy and Game Boy Color player only. It does not contain
 - RGBDS build dependency: commit `556c8a968aebfa5ed20589b514690a5e26e7c0d0`.
 - Build recipe: `scripts/build-sameboy-wasm.ps1`, Dockerfile and `pixzer-libretro-bridge.c` in `player-origin/sameboy-build/`.
 - Final link uses `emcc -O2`. An `-O3` link was rejected because Chromium showed a white framebuffer despite accepting inputs. The O2 artifact passed the direct and integrated GB/GBC fixture tests in Chromium and WebKit.
-- Reproducibility note: the latest clean O2 builds `repro8` and `repro9` produced byte-identical JavaScript, WASM, and runtime adapter. The packaged files match those hashes. Both the Emscripten image digest and apt snapshot timestamp are fixed.
+- Reproducibility note: two fresh clean O2 builds, `repro-main-c03` and `repro-main-c03-second`, produced byte-identical JavaScript, WASM, and runtime adapter. The packaged files match those hashes. Both the Emscripten image digest and apt snapshot timestamp are fixed.
 - SameBoy boot firmware is generated from the pinned SameBoy assembly sources. No commercial firmware or user ROM is used in the published bundle.
 
 ## Bundle integrity
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `sameboy.js` | 63,878 | `E07AE141D69C47BF61E26D8BE08D67D89F08B6A3B9EE265B06488AF776970A12` |
+| `sameboy.js` | 63,877 | `E5A681836379E38277D341B882DEE36E4B00001E388EC9EFA8246D067695DDC3` |
 | `sameboy.wasm` | 233,990 | `C596516078D861D64A7004A2BD8A0CABD94C724F74D4BFBD767914DDE4A6930B` |
 | `sameboy-runtime.mjs` | 7,168 | `5575F0694787EFD47CDF5B5F461F4B35E960464789C8A2E21039FC6AF9D11919` |
 
@@ -30,6 +30,6 @@ This package is the Game Boy and Game Boy Color player only. It does not contain
 
 ## Security and scope
 
-The parent app downloads and verifies private ROM bytes, then transfers them to this origin using a nonce-bound `postMessage` to a sandboxed iframe. This origin does not download, store, or expose ROMs or saves. Deployment headers must use the exact HTTPS pixzer Preview origin in `frame-ancestors`; wildcard Vercel origins are not accepted. The player document uses only same-origin scripts plus `wasm-unsafe-eval` for WebAssembly. `unsafe-inline` is allowed for styles only because WebKit rejected its CSS during the strict-style E2E; executable inline scripts and general `unsafe-eval` remain prohibited. The parent Preview must allow this origin in its frame CSP. Vercel deployment protection on pixzer Preview must remain enabled.
+The parent app downloads and verifies private ROM bytes, then transfers them to this origin using a nonce-bound `postMessage` to a sandboxed iframe. This origin does not download, store, or expose ROMs or saves. The reviewed parent allowlist contains only the exact Production and authorized Preview HTTPS origins in `player-origin/allowed-parent-origins.json`; wildcard Vercel origins are rejected. The player document uses only same-origin scripts plus `wasm-unsafe-eval` for WebAssembly. `unsafe-inline` is allowed for styles only because WebKit rejected its CSS during the strict-style E2E; executable inline scripts and general `unsafe-eval` remain prohibited. The app parent CSP separately admits only this origin. Vercel deployment protection on the pixzer app must remain enabled.
 
 This package is a review candidate. It is not evidence of authenticated My Library/Google Drive operation or physical iPhone Safari compatibility. Do not switch the app default engine until those checks pass.
