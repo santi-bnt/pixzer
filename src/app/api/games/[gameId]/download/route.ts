@@ -17,8 +17,35 @@ function unavailable(status: number): Response {
   return new Response(null, { status, headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
 }
 
+function driveReauthorizationRequired(): Response {
+  return Response.json(
+    { error: "drive-reauthorization-required" },
+    {
+      status: 409,
+      headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
+    },
+  );
+}
+
 function safeFileName(value: string): string {
   return value.normalize("NFC").replace(/[\r\n"\\/\u0000-\u001f\u007f-\u009f]/g, "_").slice(0, 180) || "game.rom";
+}
+
+function logDevelopmentDownloadFailure(stage: string, reason: string): void {
+  if (process.env.NODE_ENV === "development") {
+    console.warn("[pixzer-drive-download] failure", { stage, reason });
+  }
+}
+
+function safeErrorCode(error: unknown): string {
+  if (!error || typeof error !== "object") return "unknown";
+  const candidate =
+    "code" in error && typeof error.code === "string"
+      ? error.code
+      : "message" in error && typeof error.message === "string"
+        ? error.message
+        : "unknown";
+  return /^[a-z0-9_-]{1,64}$/i.test(candidate) ? candidate : "unclassified";
 }
 
 export async function GET(
@@ -30,6 +57,7 @@ export async function GET(
   const { gameId } = await context.params;
   if (!isValidUploadId(gameId)) return unavailable(404);
 
+  let stage = "game-query";
   try {
     const supabase = await createClient();
     const gameResult = await supabase.from("games")
@@ -51,22 +79,40 @@ export async function GET(
     if (error || !data || data.user_id !== user.id) return unavailable(404);
 
     if (data.storage_provider === "google_drive") {
+      stage = "rate-limit";
       const rateLimit = await consumeDriveRateLimit(user.id, "drive_download");
       const rateLimitFailure = driveRateLimitResponse(rateLimit);
-      if (rateLimitFailure) return rateLimitFailure;
+      if (rateLimitFailure) {
+        if (rateLimit.kind === "unavailable") {
+          logDevelopmentDownloadFailure(stage, rateLimit.reason);
+        }
+        return rateLimitFailure;
+      }
       if (process.env.PIXZER_GOOGLE_DRIVE_ENABLED !== "true" ||
-          typeof data.provider_file_id !== "string" || typeof data.provider_account_id !== "string") return unavailable(503);
+          typeof data.provider_file_id !== "string" || typeof data.provider_account_id !== "string") {
+        logDevelopmentDownloadFailure(stage, "drive-disabled-or-game-provider-metadata-missing");
+        return unavailable(503);
+      }
       const config = getGoogleDriveConfig();
       const admin = createPrivilegedSupabaseClient();
-      if (!config || !admin) return unavailable(503);
+      if (!config || !admin) {
+        logDevelopmentDownloadFailure("drive-config", !config ? "drive-config-missing" : "admin-client-missing");
+        return unavailable(503);
+      }
+      stage = "drive-connection-query";
       const { data: connection, error: connectionError } = await admin.from("drive_connections")
         .select("drive_permission_id, refresh_token_ciphertext, refresh_token_nonce, refresh_token_tag")
         .eq("user_id", user.id).maybeSingle();
       if (connectionError || !connection?.refresh_token_ciphertext || !connection.refresh_token_nonce ||
-          !connection.refresh_token_tag || connection.drive_permission_id !== data.provider_account_id) return unavailable(409);
+          !connection.refresh_token_tag || connection.drive_permission_id !== data.provider_account_id) {
+        return driveReauthorizationRequired();
+      }
 
+      stage = "refresh-token-decrypt";
       const refreshToken = decryptRefreshToken(connection, config.encryptionKey, config.previousEncryptionKey);
+      stage = "refresh-token-request";
       const accessToken = await refreshDriveAccessToken(config, refreshToken);
+      stage = "drive-metadata-request";
       const metadataUrl = new URL(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(data.provider_file_id)}`);
       metadataUrl.searchParams.set("fields", "id,name,size,md5Checksum,trashed,appProperties,owners(permissionId),capabilities(canDownload)");
       const metadataResponse = await fetch(metadataUrl, {
@@ -74,6 +120,7 @@ export async function GET(
       });
       const metadata: unknown = await metadataResponse.json().catch(() => null);
       if (!metadataResponse.ok || typeof metadata !== "object" || metadata === null) return unavailable(404);
+      stage = "drive-metadata-validation";
       if (!isOwnedDriveGameMetadata(metadata, {
         sizeBytes: Number(data.size_bytes),
         fileName: data.file_name,
@@ -83,6 +130,7 @@ export async function GET(
         providerChecksum: data.provider_checksum ?? undefined,
         requireCanDownload: true,
       })) return unavailable(404);
+      stage = "drive-media-request";
       const media = await fetchDriveMedia(fetch, accessToken, data.provider_file_id);
       if (!media.ok || !media.body) {
         await media.body?.cancel().catch(() => undefined);
@@ -94,6 +142,7 @@ export async function GET(
         return unavailable(502);
       }
       const record = metadata as Record<string, unknown>;
+      stage = "drive-stream-validation";
       const checkedBody = createIntegrityCheckedDriveStream(
         media,
         Number(data.size_bytes),
@@ -113,13 +162,18 @@ export async function GET(
       return new Response(checkedBody, { status: 200, headers });
     }
 
+    stage = "r2-config";
     const r2Config = getR2ServerConfig();
     if (!r2Config || process.env.PIXZER_R2_UPLOADS_ENABLED !== "true" || !isOwnedGameObjectKey(data.object_key, user.id)) {
       return unavailable(503);
     }
     const url = await createGameDownloadUrl(createR2Client(r2Config), r2Config, data.object_key, data.file_name);
     return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
-  } catch {
+  } catch (error) {
+    logDevelopmentDownloadFailure(stage, safeErrorCode(error));
+    if (error instanceof Error && error.message === "google-drive-authorization-revoked") {
+      return driveReauthorizationRequired();
+    }
     return unavailable(503);
   }
 }

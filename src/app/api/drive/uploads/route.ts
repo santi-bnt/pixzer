@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthorizedUser } from "@/lib/supabase/user";
+import { createClient } from "@/lib/supabase/server";
 import { createPrivilegedSupabaseClient } from "@/lib/supabase/admin";
 import { DRIVE_UPLOAD_CHUNK_BYTES, selectPersistedDriveUploadCapability, validateDriveGameUpload } from "@/lib/google-drive/contracts.mjs";
 import { decryptGoogleDriveSecret, decryptRefreshToken, driveApiRequest, getGoogleDriveConfig, areDriveUploadsEnabled, refreshDriveAccessToken } from "@/lib/google-drive/server";
@@ -61,9 +62,17 @@ export async function POST(request: Request): Promise<Response> {
       p_game_metadata: gameMetadata,
       })
       : await (async () => {
-        const { data: existingGame, error: duplicateError } = await supabase.from("games")
+        // Read the user's own library through their RLS-bound session. The
+        // service_role is intentionally not granted SELECT on public.games.
+        let userClient;
+        try {
+          userClient = await createClient();
+        } catch {
+          return { data: null, error: { code: "GAME_LOOKUP_UNAVAILABLE" } };
+        }
+        const { data: existingGame, error: duplicateError } = await userClient.from("games")
           .select("id").eq("user_id", user.id).or(`provider_checksum.eq.${md5Checksum},sha256.eq.${sha256}`).limit(1).maybeSingle();
-        if (duplicateError) return { data: null, error: duplicateError };
+        if (duplicateError) return { data: null, error: { code: "GAME_LOOKUP_UNAVAILABLE" } };
         if (existingGame) return { data: null, error: { code: "23505", message: "duplicate" } };
         return supabase.rpc("reserve_drive_game_upload", {
           p_user_id: user.id,
@@ -76,6 +85,7 @@ export async function POST(request: Request): Promise<Response> {
       })();
     const { data: reservedData, error: reserveError } = reservation;
     if (reserveError) {
+      if (reserveError.code === "GAME_LOOKUP_UNAVAILABLE") return privateJson({ error: "drive-reservation-failed" }, 503);
       if (reserveError.code === "23505") return privateJson({ error: "game-already-in-library" }, 409);
       if (reserveError.code === "23514") return privateJson({ error: "drive-quota-exceeded" }, 409);
       if (reserveError.code === "42501") return privateJson({ error: "invited-account-required" }, 401);
@@ -200,7 +210,13 @@ function isSafeMetadata(value: unknown): value is Record<string, unknown> {
         typeof (entry as Record<string, unknown>).language !== "string" ||
         typeof (entry as Record<string, unknown>).title !== "string" ||
         ((entry as Record<string, unknown>).language as string).length > 24 ||
-        ((entry as Record<string, unknown>).title as string).length > 100)) return false;
+        ((entry as Record<string, unknown>).title as string).length > 100 ||
+        /[\u0000-\u001f\u007f-\u009f]/u.test((entry as Record<string, string>).language) ||
+        /[\u0000-\u001f\u007f-\u009f]/u.test((entry as Record<string, string>).title) ||
+        ((entry as Record<string, unknown>).publisher !== undefined &&
+          (typeof (entry as Record<string, unknown>).publisher !== "string" ||
+            ((entry as Record<string, unknown>).publisher as string).length > 60 ||
+            /[\u0000-\u001f\u007f-\u009f]/u.test((entry as Record<string, string>).publisher ?? ""))))) return false;
   if (record.icon !== null && record.icon !== undefined) {
     const icon = record.icon as Record<string, unknown>;
     if (!icon || typeof icon !== "object" || icon.format !== "nds-4bpp" ||

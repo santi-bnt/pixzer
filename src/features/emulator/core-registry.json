@@ -1,0 +1,32 @@
+{
+  "gb": {
+    "core": "gambatte",
+    "controlScheme": "gb",
+    "displayName": "Gambatte",
+    "systemName": "Game Boy"
+  },
+  "gbc": {
+    "core": "gambatte",
+    "controlScheme": "gb",
+    "displayName": "Gambatte",
+    "systemName": "Game Boy Color"
+  },
+  "gba": {
+    "core": "mgba",
+    "controlScheme": "gba",
+    "displayName": "mGBA",
+    "systemName": "Game Boy Advance"
+  },
+  "nds": {
+    "core": "desmume2015",
+    "controlScheme": "nds",
+    "displayName": "DeSmuME 2015",
+    "systemName": "Nintendo DS"
+  },
+  "n64": {
+    "core": "mupen64plus_next",
+    "controlScheme": "n64",
+    "displayName": "Mupen64Plus-Next",
+    "systemName": "Nintendo 64"
+  }
+}

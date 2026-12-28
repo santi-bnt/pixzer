@@ -8,8 +8,9 @@ import { readDriveByteRange } from "@/lib/google-drive/partial-download.mjs";
 import { consumeDriveRateLimit, driveRateLimitResponse } from "@/lib/google-drive/rate-limit";
 import { isJsonRequest, isSameOriginMutation } from "@/lib/r2/route-security";
 import { isValidUploadId } from "@/lib/r2/upload-validation.mjs";
-import { identifyStoredRom, preferredStoredRomTitle, shouldReplaceFilenameTitle } from "@/lib/games/identify-stored-rom.mjs";
+import { identifyStoredRom, matchesLegacyConcatenatedPublisherTitle, preferredStoredRomTitle, shouldReplaceFilenameTitle } from "@/lib/games/identify-stored-rom.mjs";
 import { hasIgdbConfig, searchIgdbCovers } from "@/lib/igdb/server";
+import { matchCommercialGame } from "@/lib/games/match-commercial-game.mjs";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -20,13 +21,14 @@ const reply = (value: Record<string, unknown>, status = 200) => NextResponse.jso
   headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" },
 });
 
-const normalized = (name: string) => name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
-
 export async function POST(request: Request, context: { params: Promise<{ gameId: string }> }): Promise<Response> {
   if (!isSameOriginMutation(request)) return reply({ error: "request-not-allowed" }, 403);
   if (!isJsonRequest(request)) return reply({ error: "invalid-request" }, 415);
   const user = await getAuthorizedUser();
   if (!user) return reply({ error: "invited-account-required" }, 401);
+  const body: unknown = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return reply({ error: "invalid-request" }, 400);
+  const acceptSuggestedTitle = (body as Record<string, unknown>).acceptSuggestedTitle === true;
   const { gameId } = await context.params;
   if (!isValidUploadId(gameId)) return reply({ error: "game-not-found" }, 404);
   if (process.env.PIXZER_GOOGLE_DRIVE_ENABLED !== "true") return reply({ error: "drive-storage-disabled" }, 503);
@@ -37,7 +39,7 @@ export async function POST(request: Request, context: { params: Promise<{ gameId
   if (!admin || !config) return reply({ error: "drive-storage-unavailable" }, 503);
   try {
     const { data: game, error: gameError } = await client.from("games")
-      .select("id,user_id,title,file_name,console,size_bytes,storage_provider,provider_file_id,provider_account_id,provider_checksum,cover_provider,cover_image_id")
+      .select("id,user_id,title,file_name,console,size_bytes,storage_provider,provider_file_id,provider_account_id,provider_checksum,cover_provider,cover_image_id,game_metadata")
       .eq("id", gameId).eq("user_id", user.id).maybeSingle();
     if (gameError || !game || game.storage_provider !== "google_drive" ||
         typeof game.provider_file_id !== "string" || typeof game.provider_account_id !== "string" ||
@@ -88,28 +90,50 @@ export async function POST(request: Request, context: { params: Promise<{ gameId
     const suggestedTitle = preferredStoredRomTitle(parsed);
     if (!suggestedTitle && !parsed.icon) return reply({ error: "rom-metadata-unavailable" }, 422);
     const mayReplaceTitle = Boolean(suggestedTitle && shouldReplaceFilenameTitle(game.title, game.file_name));
+    const legacyTitleNeedsConfirmation = Boolean(suggestedTitle && game.console === "nds" && !mayReplaceTitle &&
+      matchesLegacyConcatenatedPublisherTitle(game.title, game.game_metadata, parsed));
     const update: Record<string, unknown> = { game_metadata: parsed };
     if (mayReplaceTitle) update.title = suggestedTitle;
     if (!game.cover_image_id && !game.cover_provider && parsed.icon) update.cover_provider = "nds-rom-icon";
 
     // An unambiguous exact platform/title match is safe to offer automatically.
     // Otherwise retain the internal DS icon or console fallback; no random cover.
-    if (mayReplaceTitle && suggestedTitle && !game.cover_image_id && hasIgdbConfig()) {
+    let proposedTitle = suggestedTitle;
+    let commercialMatch: Awaited<ReturnType<typeof searchIgdbCovers>>[number] | null = null;
+    if ((mayReplaceTitle || legacyTitleNeedsConfirmation) && suggestedTitle && hasIgdbConfig()) {
       try {
         const covers = await searchIgdbCovers(suggestedTitle, game.console);
-        const exact = covers.filter((cover) => normalized(cover.title) === normalized(suggestedTitle));
-        if (exact.length === 1) {
-          update.cover_provider = "igdb";
-          update.cover_image_id = exact[0].id;
+        commercialMatch = matchCommercialGame(parsed, game.console, covers);
+        if (commercialMatch) {
+          // Only replace the filename-derived title with an exact platform and
+          // region match. User-edited titles are never changed by Identify.
+          update.game_metadata = { ...parsed, commercialTitle: commercialMatch.title, metadataProvider: "igdb" };
+          proposedTitle = commercialMatch.title;
+          if (mayReplaceTitle) update.title = commercialMatch.title;
+          if (!game.cover_image_id) {
+            update.cover_provider = "igdb";
+            update.cover_image_id = commercialMatch.id;
+          }
         }
       } catch { /* Identification is usable even if IGDB cannot be reached. */ }
     }
 
+    if (legacyTitleNeedsConfirmation && !acceptSuggestedTitle && proposedTitle) {
+      update.game_metadata = {
+        ...(update.game_metadata as Record<string, unknown>),
+        legacyTitleProposal: { previousTitle: game.title, suggestedTitle: proposedTitle },
+      };
+    } else if (legacyTitleNeedsConfirmation && acceptSuggestedTitle && proposedTitle) {
+      update.title = proposedTitle;
+    }
+
     let query = admin.from("games").update(update).eq("id", gameId).eq("user_id", user.id).select("id,title");
-    if (mayReplaceTitle) query = query.eq("title", game.title); // Do not overwrite concurrent manual edits.
+    if (mayReplaceTitle || legacyTitleNeedsConfirmation) query = query.eq("title", game.title); // Do not overwrite concurrent manual edits.
     const { data: saved, error: saveError } = await query.maybeSingle();
     if (saveError || !saved) return reply({ error: "game-information-changed-retry" }, 409);
-    return reply({ identified: true, title: saved.title, suggestedTitle, titleUpdated: mayReplaceTitle,
+    return reply({ identified: true, title: saved.title, suggestedTitle: proposedTitle,
+      titleUpdated: mayReplaceTitle || (legacyTitleNeedsConfirmation && acceptSuggestedTitle),
+      titleNeedsConfirmation: legacyTitleNeedsConfirmation && !acceptSuggestedTitle,
       iconAvailable: Boolean(parsed.icon), coverFound: Boolean(game.cover_image_id || update.cover_image_id) });
   } catch {
     return reply({ error: "game-identification-unavailable" }, 503);

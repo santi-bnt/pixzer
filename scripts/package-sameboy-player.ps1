@@ -1,0 +1,120 @@
+param(
+  [string]$AllowedParentOrigin = ""
+)
+
+$ErrorActionPreference = "Stop"
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$outputPath = [IO.Path]::GetFullPath((Join-Path $repoRoot "artifacts/sameboy-build/deploy"))
+$expectedPath = [IO.Path]::GetFullPath((Join-Path $repoRoot "artifacts/sameboy-build/deploy"))
+if (-not [string]::Equals($outputPath, $expectedPath, [StringComparison]::OrdinalIgnoreCase)) {
+  throw "Deployment output path escaped its fixed artifact directory."
+}
+
+if ($AllowedParentOrigin) {
+  $parentUri = $null
+  if (-not [Uri]::TryCreate($AllowedParentOrigin, [UriKind]::Absolute, [ref]$parentUri) -or
+      $parentUri.Scheme -ne "https" -or $parentUri.UserInfo -or $parentUri.PathAndQuery -ne "/" -or $parentUri.Fragment -or
+      $AllowedParentOrigin -cne $parentUri.GetLeftPart([UriPartial]::Authority)) {
+    throw "AllowedParentOrigin must be exactly one HTTPS origin without path, credentials, query, or fragment."
+  }
+  $frameAncestors = "'self' $AllowedParentOrigin"
+} else {
+  # Safe review package: it cannot be framed by pixzer until the exact Preview
+  # origin is supplied by the owner and the artifact is rebuilt.
+  $frameAncestors = "'self'"
+}
+
+if (Test-Path -LiteralPath $outputPath) {
+  Remove-Item -LiteralPath $outputPath -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path (Join-Path $outputPath "public/sameboy"), (Join-Path $outputPath "public/licenses") | Out-Null
+
+$publicSource = Join-Path $repoRoot "player-origin/public"
+$deployPublic = Join-Path $outputPath "public"
+Copy-Item -LiteralPath (Join-Path $publicSource "sameboy-frame.html") -Destination $deployPublic
+Copy-Item -LiteralPath (Join-Path $publicSource "sameboy-frame.mjs") -Destination $deployPublic
+Copy-Item -LiteralPath (Join-Path $publicSource "sameboy-frame.css") -Destination $deployPublic
+Copy-Item -LiteralPath (Join-Path $publicSource "sameboy/sameboy.js") -Destination (Join-Path $deployPublic "sameboy")
+Copy-Item -LiteralPath (Join-Path $publicSource "sameboy/sameboy.wasm") -Destination (Join-Path $deployPublic "sameboy")
+Copy-Item -LiteralPath (Join-Path $repoRoot "player-origin/sameboy-build/sameboy-runtime.mjs") -Destination (Join-Path $deployPublic "sameboy")
+Copy-Item -LiteralPath (Join-Path $publicSource "licenses/SameBoy-MIT.txt") -Destination (Join-Path $deployPublic "licenses")
+Copy-Item -LiteralPath (Join-Path $publicSource "licenses/libretro-API-MIT.txt") -Destination (Join-Path $deployPublic "licenses")
+Copy-Item -LiteralPath (Join-Path $publicSource "licenses/Emscripten-LICENSE.txt") -Destination (Join-Path $deployPublic "licenses")
+Copy-Item -LiteralPath (Join-Path $repoRoot "player-origin/sameboy-build/DISTRIBUTION.md") -Destination $outputPath
+
+$contentSecurityPolicy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors $frameAncestors; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob:; media-src blob: data:; worker-src 'self' blob:; object-src 'none'"
+$vercel = @{
+  buildCommand = "node verify-bundle.mjs"
+  outputDirectory = "public"
+  framework = $null
+  installCommand = "exit 0"
+  headers = @(
+    @{ source = "/(.*)"; headers = @(
+      @{ key = "Content-Security-Policy"; value = $contentSecurityPolicy },
+      @{ key = "Referrer-Policy"; value = "strict-origin" },
+      @{ key = "X-Content-Type-Options"; value = "nosniff" },
+      @{ key = "Cross-Origin-Resource-Policy"; value = "same-origin" },
+      @{ key = "Permissions-Policy"; value = "gamepad=(self), fullscreen=(self), screen-wake-lock=(self), camera=(), microphone=(), geolocation=()" },
+      @{ key = "Cache-Control"; value = "public, max-age=300" }
+    ) },
+    @{ source = "/sameboy/sameboy.wasm"; headers = @(@{ key = "Content-Type"; value = "application/wasm" }) },
+    @{ source = "/(.*)\.mjs"; headers = @(@{ key = "Content-Type"; value = "text/javascript; charset=utf-8" }) }
+  )
+}
+ [IO.File]::WriteAllText(
+  (Join-Path $outputPath "vercel.json"),
+  ($vercel | ConvertTo-Json -Depth 8),
+  [Text.UTF8Encoding]::new($false)
+)
+@{
+  name = "pixzer-player-origin-sameboy"
+  version = "0.1.0"
+  private = $true
+  scripts = @{ build = "node verify-bundle.mjs" }
+} | ConvertTo-Json -Depth 4 | ForEach-Object {
+  [IO.File]::WriteAllText(
+    (Join-Path $outputPath "package.json"),
+    $_,
+    [Text.UTF8Encoding]::new($false)
+  )
+}
+
+$verifyScript = @'
+import { createHash } from "node:crypto";
+import { readFile, readdir, stat } from "node:fs/promises";
+import path from "node:path";
+
+const root = path.resolve("public");
+const expected = new Map([
+  ["sameboy/sameboy.js", [63877, "E5A681836379E38277D341B882DEE36E4B00001E388EC9EFA8246D067695DDC3"]],
+  ["sameboy/sameboy.wasm", [233990, "C596516078D861D64A7004A2BD8A0CABD94C724F74D4BFBD767914DDE4A6930B"]],
+  ["sameboy/sameboy-runtime.mjs", [7003, "5C7F6DCB52450A100EAD2F5AD564B5891F2752DE9A25B8031AC8C3AD3110B461"]],
+]);
+for (const [relative, [size, sha256]] of expected) {
+  const bytes = await readFile(path.join(root, relative));
+  if (bytes.byteLength !== size || createHash("sha256").update(bytes).digest("hex").toUpperCase() !== sha256) throw new Error(`Integrity check failed: ${relative}`);
+}
+for (const relative of ["sameboy-frame.html", "sameboy-frame.mjs", "sameboy-frame.css", "sameboy/sameboy-runtime.mjs", "licenses/SameBoy-MIT.txt", "licenses/libretro-API-MIT.txt", "licenses/Emscripten-LICENSE.txt"]) {
+  const details = await stat(path.join(root, relative));
+  if (!details.isFile() || details.size === 0) throw new Error(`Required file is missing or empty: ${relative}`);
+}
+async function walk(directory) {
+  const files = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const absolute = path.join(directory, entry.name);
+    files.push(...(entry.isDirectory() ? await walk(absolute) : [path.relative(root, absolute)]));
+  }
+  return files;
+}
+const files = await walk(root);
+if (files.some((file) => /\.(?:gb|gbc|gba|nds|z64|n64|rom|bin)$/i.test(file))) throw new Error("ROM or firmware file found in deploy bundle.");
+if (files.some((file) => /gambatte|mgba|desmume|mupen|emulatorjs/i.test(file))) throw new Error("Blocked core/runtime found in deploy bundle.");
+console.log(`Verified isolated SameBoy deploy bundle: ${files.length} static files; no ROM, firmware, or blocked core.`);
+'@
+[IO.File]::WriteAllText(
+  (Join-Path $outputPath "verify-bundle.mjs"),
+  $verifyScript,
+  [Text.UTF8Encoding]::new($false)
+)
+Write-Output "Created minimal SameBoy candidate at $outputPath"
+if (-not $AllowedParentOrigin) { Write-Warning "CSP allows only 'self'. Supply the exact Preview HTTPS origin before deployment." }

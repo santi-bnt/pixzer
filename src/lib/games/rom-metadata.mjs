@@ -5,8 +5,22 @@ const cleanText = (bytes) => {
 };
 
 const cleanUtf16 = (bytes) => {
-  const title = new TextDecoder("utf-16le").decode(bytes).split("\0", 1)[0];
-  return title.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(/\s+/g, " ").trim();
+  // Nintendo DS banner titles may contain a line break before the publisher.
+  // Keep that boundary until we can separate it; deleting control characters
+  // first turns e.g. "Pokémon SoulSilver\nNintendo" into one false title.
+  return new TextDecoder("utf-16le").decode(bytes)
+    .replace(/\0.*$/su, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, "")
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, 2);
+};
+
+const parseBannerText = (bytes) => {
+  const [title = "", publisher = ""] = cleanUtf16(bytes);
+  return { title: title.slice(0, 100), publisher: publisher.slice(0, 60) || null };
 };
 
 export function parseRomMetadata(bytes, consoleType) {
@@ -33,7 +47,9 @@ export function parseRomMetadata(bytes, consoleType) {
   } else if (consoleType === "nds") {
     result.detectedTitle = text(0, 12);
     result.gameCode = text(0x0c, 4) || null;
-    result.region = ({ J: "Japan", U: "North America", E: "Europe", P: "Europe", D: "Germany", F: "France", I: "Italy", S: "Spain", K: "Korea", C: "China" })[result.gameCode?.[3] ?? ""] ?? null;
+    // DS product-code suffixes: E is North America, P Europe, J Japan.
+    // Do not confuse E with the separate European language-specific codes.
+    result.region = ({ J: "Japan", E: "North America", P: "Europe", D: "Germany", F: "France", I: "Italy", S: "Spain", K: "Korea", C: "China" })[result.gameCode?.[3] ?? ""] ?? null;
     if (Number.isInteger(bytes[0x1e])) result.version = String(bytes[0x1e]);
     if (bytes.length >= 0x6c) {
       const bannerOffset = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0x68, true);
@@ -44,8 +60,10 @@ export function parseRomMetadata(bytes, consoleType) {
         const localized = ["Japanese", "English", "French", "German", "Italian", "Spanish", "Chinese", "Korean"];
         const languageCount = bannerLength === 1 ? 6 : bannerLength === 2 ? 7 : 8;
         for (let index = 0; index < languageCount; index++) {
-          const title = cleanUtf16(banner.subarray(0x240 + index * 0x100, 0x240 + index * 0x100 + 0x100));
-          if (title && !result.bannerTitles.some((entry) => entry.title === title)) result.bannerTitles.push({ language: localized[index], title });
+          const parsed = parseBannerText(banner.subarray(0x240 + index * 0x100, 0x240 + index * 0x100 + 0x100));
+          if (parsed.title && !result.bannerTitles.some((entry) => entry.title === parsed.title)) {
+            result.bannerTitles.push({ language: localized[index], title: parsed.title, ...(parsed.publisher ? { publisher: parsed.publisher } : {}) });
+          }
         }
         result.icon = { format: "nds-4bpp", tiles: toHex(banner.subarray(0x20, 0x220)), palette: toHex(banner.subarray(0x220, 0x240)) };
       }

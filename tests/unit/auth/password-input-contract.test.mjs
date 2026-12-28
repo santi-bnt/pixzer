@@ -21,6 +21,15 @@ test("password visibility defaults to hidden and labels each toggle accessibly",
   assert.match(component, /type="button"/);
 });
 
+test("visibility toggle preserves focus and selection without mouse blur", () => {
+  assert.match(component, /\{\.\.\.props\}/);
+  assert.match(component, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}/);
+  assert.match(component, /selectionStart/);
+  assert.match(component, /selectionEnd/);
+  assert.match(component, /updatedInput\.focus\(\)/);
+  assert.match(component, /setSelectionRange\(start, end\)/);
+});
+
 test("login, invite, recovery, and confirmation fields share independent controls", () => {
   for (const form of [login, invite, recovery]) {
     assert.match(form, /import \{ PasswordInput \}/);

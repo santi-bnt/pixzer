@@ -13,13 +13,14 @@ const coverPath: Record<LibraryGame["console"], string> = {
   gba: "/console-hardware/game-boy-advance.webp", nds: "/console-hardware/nintendo-ds.webp",
   n64: "/console-hardware/nintendo-64.webp",
 };
-type IgdbCover = { id: string; title: string; platforms: string[] };
+type IgdbCover = { id: string; title: string; platforms: string[]; releaseRegions?: number[] };
 
 function isIgdbCover(entry: unknown): entry is IgdbCover {
   if (!entry || typeof entry !== "object") return false;
   const candidate = entry as Record<string, unknown>;
   return typeof candidate.id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(candidate.id) &&
-    typeof candidate.title === "string" && Array.isArray(candidate.platforms) && candidate.platforms.every((platform) => typeof platform === "string");
+    typeof candidate.title === "string" && Array.isArray(candidate.platforms) && candidate.platforms.every((platform) => typeof platform === "string") &&
+    (candidate.releaseRegions === undefined || (Array.isArray(candidate.releaseRegions) && candidate.releaseRegions.every(Number.isSafeInteger)));
 }
 
 function NdsIcon({ icon }: { icon: unknown }) {
@@ -50,7 +51,7 @@ function NdsIcon({ icon }: { icon: unknown }) {
     context.putImageData(image, 0, 0);
   }, [icon]);
   if (!icon) return null;
-  return <canvas aria-label="Embedded Nintendo DS game icon" className="size-32 rounded-xl [image-rendering:pixelated]" height={32} ref={canvasRef} width={32} />;
+  return <canvas aria-label="Embedded Nintendo DS game icon" className="size-10 rounded-md [image-rendering:pixelated]" height={32} ref={canvasRef} width={32} />;
 }
 
 function hasNdsIcon(icon: unknown): boolean {
@@ -75,7 +76,8 @@ function EditGameTitle({ game }: { game: LibraryGame }) {
   const [identifyBusy, setIdentifyBusy] = useState(false);
   const [identifyError, setIdentifyError] = useState(false);
   const [identifyNotice, setIdentifyNotice] = useState<string | null>(null);
-  async function identifyExistingGame() {
+  const [identifySuggestion, setIdentifySuggestion] = useState<string | null>(null);
+  async function identifyExistingGame(acceptSuggestedTitle = false) {
     if (identifyBusy) return;
     setIdentifyBusy(true);
     setIdentifyError(false);
@@ -83,15 +85,22 @@ function EditGameTitle({ game }: { game: LibraryGame }) {
     try {
       const response = await fetch(`/api/games/${encodeURIComponent(game.id)}/identify`, {
         method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: { "Content-Type": "application/json" }, body: "{}",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(acceptSuggestedTitle ? { acceptSuggestedTitle: true } : {}) }),
       });
       const value: unknown = await response.json().catch(() => null);
       if (!response.ok || !value || typeof value !== "object" || !("identified" in value) || value.identified !== true) throw new Error("identify-failed");
       const result = value as Record<string, unknown>;
       if (typeof result.title === "string") setTitle(result.title);
-      setIdentifyNotice(result.coverFound === true ? "Game identified with cover." :
-        result.iconAvailable === true ? "Game identified with its Nintendo DS icon." :
-          "Game metadata read. You can choose a cover in Edit information.");
+      if (result.titleNeedsConfirmation === true && typeof result.suggestedTitle === "string") {
+        setIdentifySuggestion(result.suggestedTitle);
+        setIdentifyNotice(null);
+      } else {
+        setIdentifySuggestion(null);
+        setIdentifyNotice(result.titleUpdated === true ? `Title updated to “${result.title}”.` :
+          result.coverFound === true ? "Game identified with cover." :
+            result.iconAvailable === true ? "Game identified with its Nintendo DS icon." :
+              "Game metadata read. You can choose a cover in Edit information.");
+      }
       setOpen(false);
       router.refresh();
     } catch { setIdentifyError(true); }
@@ -135,6 +144,13 @@ function EditGameTitle({ game }: { game: LibraryGame }) {
       <button className="min-h-10 rounded-lg border border-token px-3 text-sm font-medium hover:border-accent" onClick={() => setOpen(true)} type="button">Edit information</button>
       {game.storageProvider === "google_drive" && <button className="min-h-10 rounded-lg border border-token px-3 text-sm font-medium hover:border-accent disabled:opacity-50" disabled={identifyBusy} onClick={() => void identifyExistingGame()} type="button">{identifyBusy ? "Identifying…" : "Identify game"}</button>}
       {identifyNotice && <p className="w-full text-xs text-muted" role="status">{identifyNotice}</p>}
+      {identifySuggestion && <div className="w-full rounded-xl border border-token bg-surface-soft p-3" role="status">
+        <p className="text-sm">The previous DS parser may have joined the publisher to this title. The ROM metadata suggests <strong>{identifySuggestion}</strong>. Use this title?</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button className="min-h-9 rounded-lg bg-accent px-3 text-xs font-semibold text-[var(--accent-contrast)] disabled:opacity-50" disabled={identifyBusy} onClick={() => void identifyExistingGame(true)} type="button">Use suggested title</button>
+          <button className="min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => setIdentifySuggestion(null)} type="button">Keep current title</button>
+        </div>
+      </div>}
       {identifyError && <p className="w-full text-xs text-accent" role="alert">Could not identify this file in Drive. Its current title and contents were preserved.</p>}
     </div> :
       <div className="flex flex-wrap items-center gap-2">
@@ -157,9 +173,9 @@ export function GameLibraryGrid({ games }: { games: LibraryGame[] }) {
     {games.map((game) => {
       const internalIcon = game.console === "nds" ? game.gameMetadata.icon : null;
       return <li className="panel overflow-hidden rounded-2xl" key={game.id}>
-        <div className="relative grid aspect-[16/10] place-items-center overflow-hidden bg-surface-soft p-6">
-          <Image alt="" className={`max-h-full max-w-full object-contain ${game.coverImageId ? "object-cover" : "opacity-75"}`} fill sizes="(max-width: 639px) 100vw, (max-width: 1279px) 50vw, 33vw" src={game.coverImageId ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.coverImageId}.jpg` : coverPath[game.console]} />
-          {!game.coverImageId && hasNdsIcon(internalIcon) && <div className="relative z-10 rounded-2xl border border-token bg-surface p-3 shadow-sm"><NdsIcon icon={internalIcon} /></div>}
+        <div className={`relative mx-auto grid aspect-[2/3] w-full max-w-[250px] place-items-center overflow-hidden bg-surface-soft ${game.coverImageId ? "" : "p-7"}`}>
+          <Image alt={game.coverImageId ? `${game.title} cover` : `${consoleName[game.console]} hardware artwork`} className={game.coverImageId ? "object-contain" : "object-contain opacity-70"} fill sizes="(max-width: 639px) 80vw, (max-width: 1279px) 40vw, 250px" src={game.coverImageId ? `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/${game.coverImageId}.jpg` : coverPath[game.console]} />
+          {!game.coverImageId && game.console === "nds" && hasNdsIcon(internalIcon) && <div className="absolute bottom-3 right-3 rounded-lg border border-token bg-surface p-1.5 shadow-sm"><NdsIcon icon={internalIcon} /></div>}
         </div>
         <div className="space-y-3 p-5">
           <div>
@@ -169,11 +185,12 @@ export function GameLibraryGrid({ games }: { games: LibraryGame[] }) {
           <div className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-subtle">
             <span>{(game.sizeBytes / 1_000_000).toFixed(1)} MB</span><span aria-hidden="true">·</span>
             <span>{game.storageProvider === "google_drive" ? "Stored in Google Drive" : "Stored in private storage"}</span><span aria-hidden="true">·</span>
-            <span>Not playable yet</span>
+            <span>{game.storageProvider === "google_drive" ? "Experimental player · validation pending" : "Not playable yet"}</span>
           </div>
           <EditGameTitle game={game} key={`${game.id}:${game.title}`} />
           <details className="text-xs text-subtle"><summary className="min-h-9 cursor-pointer py-2">File details</summary><p className="break-all">{game.fileName}</p></details>
           <div className="flex flex-wrap gap-2">
+            {game.storageProvider === "google_drive" && <a className="inline-flex min-h-10 items-center rounded-lg bg-accent px-3 text-sm font-semibold text-[var(--accent-contrast)] hover:opacity-90" href={`/play/${encodeURIComponent(game.id)}`}>Try player</a>}
             <a className="inline-flex min-h-10 items-center rounded-lg border border-token px-3 text-sm font-medium hover:border-accent" href={`/api/games/${encodeURIComponent(game.id)}/download`}>Download original</a>
             {game.storageProvider === "google_drive" && <DriveDelete game={game} />}
           </div>

@@ -1,9 +1,23 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { getCanonicalLocalOrigin } from "@/lib/supabase/local-origin.mjs";
 import { getSupabasePublicConfig } from "@/lib/supabase/config";
 
 /** Refresh the cookie session before rendering; page authorization still verifies claims itself. */
 export async function proxy(request: NextRequest) {
+  const canonicalLocalOrigin = getCanonicalLocalOrigin(
+    request.nextUrl,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    process.env.NODE_ENV,
+  );
+  if (canonicalLocalOrigin) {
+    const canonicalUrl = new URL(
+      `${request.nextUrl.pathname}${request.nextUrl.search}`,
+      canonicalLocalOrigin,
+    );
+    return NextResponse.redirect(canonicalUrl);
+  }
+
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-pocketarcade-pathname", request.nextUrl.pathname);
   const next = () =>

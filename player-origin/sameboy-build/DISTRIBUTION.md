@@ -1,0 +1,35 @@
+# SameBoy direct player distribution
+
+This package is the Game Boy and Game Boy Color player only. It does not contain EmulatorJS, Gambatte, another core, a game ROM, a save, a BIOS, a firmware dump, a user credential, or a Supabase/Drive secret.
+
+## Source and build
+
+- SameBoy upstream: `LIJI32/SameBoy`, release tag `v1.0.3`, source commit `208ba4afabffab9edde416f2dbb8ae459e34adb8`.
+- Pinned builder image: `emscripten/emsdk@sha256:8847dad4171ebc8a53d9ae5cda86a2546ef5b2e68834c14dc1ba2b2962e125cc` (Emscripten 3.1.64, LLVM `a1fe3902bf73a3802eae0357d273d0e37ea79898`). Ubuntu packages resolve from the dated Jammy snapshot `20261227T000000Z`.
+- RGBDS build dependency: commit `556c8a968aebfa5ed20589b514690a5e26e7c0d0`.
+- Build recipe: `scripts/build-sameboy-wasm.ps1`, Dockerfile and `pixzer-libretro-bridge.c` in `player-origin/sameboy-build/`.
+- Final link uses `emcc -O2`. An `-O3` link was rejected because Chromium showed a white framebuffer despite accepting inputs. The O2 artifact passed the direct and integrated GB/GBC fixture tests in Chromium and WebKit.
+- Reproducibility note: the latest clean O2 builds `repro8` and `repro9` produced byte-identical JavaScript, WASM, and runtime adapter. The packaged files match those hashes. Both the Emscripten image digest and apt snapshot timestamp are fixed.
+- SameBoy boot firmware is generated from the pinned SameBoy assembly sources. No commercial firmware or user ROM is used in the published bundle.
+
+## Bundle integrity
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `sameboy.js` | 63,877 | `E5A681836379E38277D341B882DEE36E4B00001E388EC9EFA8246D067695DDC3` |
+| `sameboy.wasm` | 233,990 | `C596516078D861D64A7004A2BD8A0CABD94C724F74D4BFBD767914DDE4A6930B` |
+| `sameboy-runtime.mjs` | 7,003 | `5C7F6DCB52450A100EAD2F5AD564B5891F2752DE9A25B8031AC8C3AD3110B461` |
+
+## Licenses and notices
+
+- SameBoy core/source: Expat/MIT, with the upstream notice in `licenses/SameBoy-MIT.txt`. This does not cover the separately licensed `iOS` and `HexFiend` source directories; neither is linked into the WebAssembly core.
+- SameBoy's bundled `libretro/libretro.h`: its Expat notice is in `licenses/libretro-API-MIT.txt`.
+- Emscripten generated JavaScript/runtime code: MIT notice in `licenses/Emscripten-LICENSE.txt`.
+- RGBDS is build-time only; its source/binary is not distributed in the player asset bundle. The core uses SameBoy-authored boot ROM assembly compiled by RGBDS.
+- The 2048 and GBHack ROMs used for tests remain local test fixtures and are not in this package.
+
+## Security and scope
+
+The parent app downloads and verifies private ROM bytes, then transfers them to this origin using a nonce-bound `postMessage` to a sandboxed iframe. This origin does not download, store, or expose ROMs or saves. Deployment headers must use the exact HTTPS pixzer Preview origin in `frame-ancestors`; wildcard Vercel origins are not accepted. The player document uses only same-origin scripts plus `wasm-unsafe-eval` for WebAssembly. `unsafe-inline` is allowed for styles only because WebKit rejected its CSS during the strict-style E2E; executable inline scripts and general `unsafe-eval` remain prohibited. The parent Preview must allow this origin in its frame CSP. Vercel deployment protection on pixzer Preview must remain enabled.
+
+This package is a review candidate. It is not evidence of authenticated My Library/Google Drive operation or physical iPhone Safari compatibility. Do not switch the app default engine until those checks pass.

@@ -1,3 +1,5 @@
+import { resolveSupabasePublicEnvironment } from "@/lib/supabase/environment.mjs";
+
 export type SupabasePublicConfig = {
   url: string;
   publishableKey: string;
@@ -5,8 +7,19 @@ export type SupabasePublicConfig = {
 
 /** Returns public browser-safe settings, or null until the project is configured. */
 export function getSupabasePublicConfig(): SupabasePublicConfig | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const { url, publishableKey } = resolveSupabasePublicEnvironment(
+    {
+      NEXT_PUBLIC_PIXZER_TEST_SUPABASE_URL:
+        process.env.NEXT_PUBLIC_PIXZER_TEST_SUPABASE_URL,
+      NEXT_PUBLIC_PIXZER_TEST_SUPABASE_PUBLISHABLE_KEY:
+        process.env.NEXT_PUBLIC_PIXZER_TEST_SUPABASE_PUBLISHABLE_KEY,
+      NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:
+        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    },
+    process.env.NODE_ENV,
+    process.env.VERCEL_ENV,
+  );
 
   if (!url || !publishableKey) return null;
 

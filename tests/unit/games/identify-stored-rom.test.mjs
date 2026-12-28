@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { identifyStoredRom, preferredStoredRomTitle, shouldReplaceFilenameTitle } from "../../../src/lib/games/identify-stored-rom.mjs";
+import { identifyStoredRom, matchesLegacyConcatenatedPublisherTitle, preferredStoredRomTitle, shouldReplaceFilenameTitle } from "../../../src/lib/games/identify-stored-rom.mjs";
 
 function ndsFixture() {
   const header = new Uint8Array(0x200);
@@ -49,4 +49,14 @@ test("filename-derived titles update but custom titles are preserved", () => {
   assert.equal(shouldReplaceFilenameTitle("f8dc38ea", "f8dc38ea.nds"), true);
   assert.equal(shouldReplaceFilenameTitle("My Favorite Game", "f8dc38ea.nds"), false);
   assert.equal(preferredStoredRomTitle({ bannerTitles: [], detectedTitle: "e".repeat(32) }), null);
+});
+
+test("legacy parser title with concatenated Nintendo publisher is proposed, not silently overwritten", () => {
+  const previousMetadata = { bannerTitles: [{ language: "English", title: "Pokémon SoulSilverNintendo" }] };
+  const parsedMetadata = { bannerTitles: [{ language: "English", title: "Pokémon SoulSilver", publisher: "Nintendo" }] };
+  assert.equal(matchesLegacyConcatenatedPublisherTitle("Pokémon SoulSilverNintendo", previousMetadata, parsedMetadata), true);
+  assert.equal(matchesLegacyConcatenatedPublisherTitle("My custom title", previousMetadata, parsedMetadata), false);
+  assert.equal(matchesLegacyConcatenatedPublisherTitle("Pokémon SoulSilverNintendo", { bannerTitles: [] }, parsedMetadata), false);
+  assert.equal(matchesLegacyConcatenatedPublisherTitle("Pokémon SoulSilverNintendo", previousMetadata,
+    { bannerTitles: [{ language: "English", title: "Pokémon SoulSilver", publisher: "Game Freak" }] }), false);
 });

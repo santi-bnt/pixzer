@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type InputHTMLAttributes } from "react";
+import { useRef, useState, type InputHTMLAttributes } from "react";
 
 type PasswordInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type">;
 
@@ -9,12 +9,14 @@ export function PasswordInput({
   ...props
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   return (
     <div className="relative mt-2">
       <input
         {...props}
         className={`${className} pr-12`}
+        ref={inputRef}
         style={{ ...props.style, paddingRight: "3rem" }}
         type={visible ? "text" : "password"}
       />
@@ -22,7 +24,21 @@ export function PasswordInput({
         aria-label={visible ? "Hide password" : "Show password"}
         aria-pressed={visible}
         className="absolute right-1.5 top-1/2 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition hover:bg-surface-raised hover:text-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-        onClick={() => setVisible((current) => !current)}
+        onClick={() => {
+          const input = inputRef.current;
+          const start = input?.selectionStart;
+          const end = input?.selectionEnd;
+          setVisible((current) => !current);
+          requestAnimationFrame(() => {
+            const updatedInput = inputRef.current;
+            if (!updatedInput) return;
+            updatedInput.focus();
+            if (start !== null && start !== undefined && end !== null && end !== undefined) {
+              updatedInput.setSelectionRange(start, end);
+            }
+          });
+        }}
+        onMouseDown={(event) => event.preventDefault()}
         type="button"
       >
         {visible ? (

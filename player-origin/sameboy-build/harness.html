@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+  <body>
+    <button id="start">Load legal 2048 fixture</button>
+    <canvas id="screen" width="160" height="144"></canvas>
+    <pre id="status">waiting</pre>
+    <script>
+      window.sameBoyModuleReady = new Promise((resolve, reject) => {
+        window.Module = { onRuntimeInitialized: () => resolve(window.Module), onAbort: reject };
+        const script = document.createElement("script");
+        script.src = "/sameboy.js";
+        script.onerror = reject;
+        document.head.append(script);
+      });
+    </script>
+    <script type="module">
+      import { createSameBoyRuntime } from "/sameboy-runtime.mjs";
+      const status = document.querySelector("#status");
+      document.querySelector("#start").addEventListener("click", async () => {
+        try {
+          status.textContent = "loading-module";
+          const module = await window.sameBoyModuleReady;
+          const audioContext = new AudioContext();
+          window.runtime = await createSameBoyRuntime({
+            createModule: () => Promise.resolve(module),
+            canvas: document.querySelector("#screen"),
+            audioContext,
+          });
+          status.textContent = "loading-rom";
+          const rom = new Uint8Array(await (await fetch("/2048.gb")).arrayBuffer());
+          await window.runtime.loadRom(rom);
+          status.textContent = "running-frames";
+          window.runtime.runFrame();
+          status.textContent = JSON.stringify({ state: "ready", width: document.querySelector("#screen").width, height: document.querySelector("#screen").height, audio: window.runtime.getAudioStats() });
+        } catch (error) {
+          status.textContent = `error:${error instanceof Error ? error.message : "unknown"}`;
+        }
+      });
+    </script>
+  </body>
+</html>

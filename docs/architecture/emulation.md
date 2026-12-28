@@ -1,25 +1,50 @@
-# Emulator architecture (Phase 1 proposal)
+# Emulator architecture and compatibility status
 
 ## Status
 
-EmulatorJS is a plausible candidate, not an integrated feature. pixzer does not yet load the library, run a ROM, or provide BIOS files. No console is accepted as compatible until a redistributable homebrew ROM is executed through the complete production-like flow on supported browsers and results are recorded.
+pixzer has a shared **experimental browser player** configured for GB, GBC, GBA, NDS, and N64. The latest isolated Chromium suite passed 7/7, including game startup, input, saves, GBA audio, NDS touch, N64, and transfer/memory failure handling. Three subsequent standalone GBA audio runs passed 2/3. Five standalone NDS language-selector runs passed 0/5, although that NDS flow passed once in the full suite. In failed NDS runs, trusted touch events reached the expected canvas point and core settings reported stylus enabled/touch mode, but the game frame did not change; no root cause is confirmed. Keep both stability gates open. The React controls/view suite passes local fixtures, mouse/keyboard remapping, and view switching. N64 routes Pip's Pong to player indexes 1/2 (physical ports 2/3) while normal games default to Player 1; menu transition and analog paddle movement passed. The user reports a successful authenticated Edge session with the existing GB 2048 entry, controls, save and restore; the report is not independently instrumented. No real iPhone run is claimed, and none of the five consoles is accepted as fully supported until every applicable gate passes. See [`nds-player-preview.md`](./nds-player-preview.md) for historical DS evidence and limitations.
 
 ## Current feasibility findings
 
 The official EmulatorJS system pages list these cores:
 
-| Target                    | EmulatorJS system/core                                       | Notes                                                                                                                                                                                |
-| ------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Game Boy / Game Boy Color | `gb` defaults to Gambatte; mGBA also listed                  | Docs list optional GB/GBC BIOS. Verify both `.gb` and `.gbc` homebrew independently.                                                                                                 |
-| Game Boy Advance          | `gba` defaults to mGBA                                       | Docs list optional GBA BIOS. Test `.gba` with a redistributable homebrew ROM.                                                                                                        |
-| Nintendo DS               | `nds` defaults to melonDS; DeSmuME and DeSmuME 2015 listed   | The melonDS docs list required ARM7/ARM9 BIOS and firmware. Do not bundle proprietary firmware; Phase 2+ must decide whether user-supplied firmware is supported and safely handled. |
-| Nintendo 64               | `n64` defaults to Mupen64Plus Next; Parallel-N64 also listed | EmulatorJS documents Parallel-N64 fallback on iOS. WebGL/GPU and core variance require a separate compatibility matrix.                                                              |
+| Target | Configured core        | Runtime state in this branch                                                                                            | Validation still required                                                                             |
+| ---    | ---                    | ---                                                                                                                     | ---                                                                                                   |
+| GB     | Gambatte               | Self-hosted 4.2.3 normal + legacy assets; `gb` controls                                                                 | Homebrew game launch, video/audio, controls, save/reopen, browser/device results                      |
+| GBC    | Gambatte               | Same core assets; `gb` controls                                                                                         | Independently boot `.gbc`; video/audio, controls, save/reopen, browser/device results                 |
+| GBA    | mGBA                   | Self-hosted 4.2.3 normal + legacy assets; `gba` controls                                                                | Homebrew game launch, video/audio, controls, save/reopen, browser/device results                      |
+| NDS    | DeSmuME 2015           | Existing self-hosted assets and DS control scheme; prior browser evidence is only title/language screen + both displays | Playable match/gameplay, touch/input, audio, save/reopen, authenticated Drive route, browsers/devices |
+| N64    | Mupen64Plus-Next       | Self-hosted 4.2.3 normal + legacy assets; N64 control scheme includes analog/C controls in EmulatorJS UI                | Licensed homebrew launch, video/audio, analog/C controls, save/reopen, browser/device results         |
 
-These are core availability statements from EmulatorJS documentation, not pixzer compatibility results. The project describes itself as WebAssembly-based and says modern browsers are supported, but our product should use a tested support matrix rather than adopting that broad claim. Core and browser performance varies by device.
+## Player display presets
+
+The running player offers **Solo juego** and **Interfaz completa**. The choice
+is stored locally under the active account and console, so GB/GBC, GBA, NDS,
+and N64 can each remember a different view. This preference does not enter the
+save identity or change game/save bytes. Both modes retain the same iframe and
+running core; switching only changes the React shell and control visibility.
+Solo juego keeps a compact display/menu strip, a menu for library/save/load,
+fullscreen and control configuration, and an explicit touch-controls toggle
+on narrow screens. Keyboard and physical-controller routing remain enabled.
+Interfaz completa shows a console-inspired shell and virtual controls, with
+keyboard labels from the same persisted remap profile. The view E2E checks
+exercise local fixtures and assert the iframe/core instance remains, no ROM
+download repeats during a view change, responsive screen proportions hold at
+320/375/390/1440 CSS pixels, and the selected view persists after reload.
+These Chromium layout checks are not physical iPhone, Safari, PWA, or gamepad
+validation.
+
+These configured cores are not proof of compatibility. All launch routes remain marked experimental in the UI. Core and browser performance varies by device. The app downloads the game through its authenticated API, validates the stream, computes SHA-256, then passes a Blob only to the dedicated cross-origin player frame. Saves use the existing per-account IndexedDB repository and a slot identifier containing console, core, version, and ROM checksum. No cloud save sync is implemented.
+
+## DMG-01 player-skin prototype
+
+The Game Boy prototype offers **Moderno** (default), **Clásico** (original pixzer vector Game Boy artwork), **Transparente** (maximized game with adjustable/hideable touch overlay), and **Solo juego**. Modern's original pixzer shell and both orientation-specific maps use the typed declarative contract in `src/features/emulator/console-skins.ts`. Screen bounds, visible control frames, and expanded hit regions are kept separate in one coordinate space. The Game Boy skin component keeps the same iframe node across modes and label changes, so a presentation change neither restarts EmulatorJS nor downloads the ROM again. Keyboard, Gamepad API, touch/mouse pointer, save, and remapping paths remain the input/lifecycle owners. Labels are a separate account-and-console device preference; the selected console/key/both/none option changes only presentation. The former licensed photo is archived and attributed, but is not used in the active skin.
+
+The Clásico photo source, author, license, attribution, and adaptation conditions are recorded in [`docs/assets/console-platform-photo-credits.md`](../assets/console-platform-photo-credits.md). New 2048 browser evidence belongs under the ignored `artifacts/dmg-skin-modern-review-20261221/` directory. This remains a presentation prototype; a physical controller and iPhone Safari session are still required for device acceptance. GBC, GBA, NDS, and N64 are unchanged and remain outside this visual gate. Design references and license treatment are in [`player-skins.md`](./player-skins.md).
 
 ## License and distribution review
 
-The EmulatorJS repository currently carries GPL-3.0. EmulatorJS is an integration candidate only after a license review covering the exact pinned release, included core binaries, core source and licenses, and our method of distribution. A separate iframe does not automatically settle whether the combined delivered product has obligations. Preserve notices and source/license access as required if adopted; get legal review before shipping. Do not treat ROMs or console BIOS/firmware as included or licensed by EmulatorJS.
+EmulatorJS is GPL-3.0; Gambatte and Mupen64Plus-Next core builds are GPL-2.0; mGBA is MPL-2.0. This distribution therefore has unresolved license-compatibility and corresponding-source/build-provenance issues. The full upstream license texts and pinned package/file hashes are recorded in `player-origin/ASSET-PROVENANCE.md` and `player-origin/public/licenses/`. The extra npm core archives do not provide source trees or a reproducible binary build manifest. This work is not cleared for production/public distribution; resolve the license review and complete corresponding source/build provenance first. Do not treat ROMs or console BIOS/firmware as included or licensed by EmulatorJS.
 
 Pin an exact release and self-host reviewed assets. Do not load an unpinned `latest` CDN build in production. Keep emulator distribution, notices, and source offer aligned with the release. Generate an SBOM/license inventory during integration.
 
