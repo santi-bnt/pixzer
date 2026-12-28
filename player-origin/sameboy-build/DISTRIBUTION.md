@@ -9,7 +9,7 @@ This package is the Game Boy and Game Boy Color player only. It does not contain
 - RGBDS build dependency: commit `556c8a968aebfa5ed20589b514690a5e26e7c0d0`.
 - Build recipe: `scripts/build-sameboy-wasm.ps1`, Dockerfile and `pixzer-libretro-bridge.c` in `player-origin/sameboy-build/`.
 - Final link uses `emcc -O2`. An `-O3` link was rejected because Chromium showed a white framebuffer despite accepting inputs. The O2 artifact passed the direct and integrated GB/GBC fixture tests in Chromium and WebKit.
-- Reproducibility note: two fresh clean O2 builds, `repro-main-c03` and `repro-main-c03-second`, produced byte-identical JavaScript, WASM, and runtime adapter. The packaged files match those hashes. Both the Emscripten image digest and apt snapshot timestamp are fixed.
+- Reproducibility note: two fresh clean O2 builds, `repro-main-c03-lf1` and `repro-main-c03-lf2`, produced byte-identical JavaScript, WASM, and runtime adapter. Both generated text files use LF; the packaged files match those exact hashes. Both the Emscripten image digest and apt snapshot timestamp are fixed.
 - SameBoy boot firmware is generated from the pinned SameBoy assembly sources. No commercial firmware or user ROM is used in the published bundle.
 
 ## Bundle integrity
@@ -18,7 +18,7 @@ This package is the Game Boy and Game Boy Color player only. It does not contain
 | --- | ---: | --- |
 | `sameboy.js` | 63,877 | `E5A681836379E38277D341B882DEE36E4B00001E388EC9EFA8246D067695DDC3` |
 | `sameboy.wasm` | 233,990 | `C596516078D861D64A7004A2BD8A0CABD94C724F74D4BFBD767914DDE4A6930B` |
-| `sameboy-runtime.mjs` | 7,168 | `5575F0694787EFD47CDF5B5F461F4B35E960464789C8A2E21039FC6AF9D11919` |
+| `sameboy-runtime.mjs` | 7,003 | `5C7F6DCB52450A100EAD2F5AD564B5891F2752DE9A25B8031AC8C3AD3110B461` |
 
 ## Licenses and notices
 
