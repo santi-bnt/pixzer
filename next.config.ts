@@ -1,7 +1,24 @@
 import type { NextConfig } from "next";
+import { playerFrameSourcePolicy } from "./src/features/emulator/player-frame-policy.mjs";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/play/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: playerFrameSourcePolicy(
+              process.env.PIXZER_EMULATOR_PLAYER_ORIGIN,
+              process.env.NODE_ENV,
+            ),
+          },
+        ],
+      },
+    ];
+  },
   images: {
     localPatterns: [
       { pathname: "/console-hardware/**" },
