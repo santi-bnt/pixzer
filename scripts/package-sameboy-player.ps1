@@ -86,9 +86,9 @@ import path from "node:path";
 
 const root = path.resolve("public");
 const expected = new Map([
-  ["sameboy/sameboy.js", [63877, "E5A681836379E38277D341B882DEE36E4B00001E388EC9EFA8246D067695DDC3"]],
+  ["sameboy/sameboy.js", [63878, "E07AE141D69C47BF61E26D8BE08D67D89F08B6A3B9EE265B06488AF776970A12"]],
   ["sameboy/sameboy.wasm", [233990, "C596516078D861D64A7004A2BD8A0CABD94C724F74D4BFBD767914DDE4A6930B"]],
-  ["sameboy/sameboy-runtime.mjs", [7003, "5C7F6DCB52450A100EAD2F5AD564B5891F2752DE9A25B8031AC8C3AD3110B461"]],
+  ["sameboy/sameboy-runtime.mjs", [7168, "5575F0694787EFD47CDF5B5F461F4B35E960464789C8A2E21039FC6AF9D11919"]],
 ]);
 for (const [relative, [size, sha256]] of expected) {
   const bytes = await readFile(path.join(root, relative));

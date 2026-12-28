@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import {
+  playerFrameSourcePolicy,
+  resolvePlayerFrameOrigin,
+} from "../../../src/features/emulator/player-frame-policy.mjs";
 
 const root = new URL("../../../player-origin/public/", import.meta.url);
 
@@ -40,6 +44,79 @@ test("player assets load only from the dedicated local origin", async () => {
   assert.doesNotMatch(runtime, /downloadFile\(`https:\/\/cdn\.emulatorjs\.org/);
   assert.match(vercelConfig, /connect-src 'self' blob:/);
   assert.doesNotMatch(vercelConfig, /script-src[^\n]*https?:/);
+});
+
+test("app frame-src admits only the stable player origin and dev loopback", () => {
+  assert.equal(
+    resolvePlayerFrameOrigin("https://pixzer-player-origin.vercel.app", "production"),
+    "https://pixzer-player-origin.vercel.app",
+  );
+  assert.equal(
+    resolvePlayerFrameOrigin("https://pixzer-player-origin.vercel.app/", "production"),
+    "https://pixzer-player-origin.vercel.app",
+  );
+  assert.equal(
+    resolvePlayerFrameOrigin("http://127.0.0.1:3101", "development"),
+    "http://127.0.0.1:3101",
+  );
+  assert.equal(
+    resolvePlayerFrameOrigin("http://127.0.0.1:3101", "production"),
+    null,
+  );
+  assert.equal(resolvePlayerFrameOrigin("https://*.vercel.app", "production"), null);
+  assert.equal(
+    resolvePlayerFrameOrigin("https://pixzer-player-origin.vercel.app.evil.test", "production"),
+    null,
+  );
+  assert.equal(
+    resolvePlayerFrameOrigin("https://pixzer-player-origin.vercel.app/path", "production"),
+    null,
+  );
+  assert.equal(
+    playerFrameSourcePolicy("https://pixzer-player-origin.vercel.app", "production"),
+    "frame-src 'self' https://pixzer-player-origin.vercel.app",
+  );
+  assert.equal(playerFrameSourcePolicy("", "production"), "frame-src 'self'");
+});
+
+test("both player documents use the exact production and Preview frame-ancestors allowlist", async () => {
+  const config = await json("../vercel.json");
+  const allowlist = JSON.parse(
+    await readFile(
+      new URL("../../../player-origin/allowed-parent-origins.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const expected = [
+    "'self'",
+    ...allowlist.origins,
+  ];
+  assert.deepEqual(allowlist.origins, [
+    "https://pixzer.vercel.app",
+    "https://pixzer-git-codex-browser-emulator-20261129-santi-bnts-projects.vercel.app",
+  ]);
+  for (const route of ["/player-frame.html", "/sameboy-frame.html"]) {
+    const entry = config.headers.find((item) => item.source === route);
+    assert.ok(entry, `${route} must have its own response policy`);
+    const value = entry.headers.find((item) => item.key === "Content-Security-Policy")?.value;
+    assert.ok(value);
+    const ancestors = value.match(/frame-ancestors ([^;]+)/)?.[1]?.split(/\s+/);
+    assert.deepEqual(ancestors, expected);
+    assert.doesNotMatch(value, /\*/);
+  }
+
+  const [appSource, parentComponent, frameSource] = await Promise.all([
+    readFile(new URL("../../../next.config.ts", import.meta.url), "utf8"),
+    readFile(new URL("../../../src/features/emulator/console-player.tsx", import.meta.url), "utf8"),
+    text("player-frame.html"),
+  ]);
+  assert.match(appSource, /source: "\/play\/:path\*"/);
+  assert.match(parentComponent, /sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"/);
+  assert.match(parentComponent, /event\.source !== frameWindow/);
+  assert.match(parentComponent, /event\.origin !== playerOrigin/);
+  assert.match(frameSource, /event\.source !== window\.parent/);
+  assert.match(frameSource, /event\.origin !== expectedParentOrigin/);
+  assert.match(frameSource, /event\.data\.nonce !== activeNonce/);
 });
 
 test("pinned DeSmuME core assets and license notices match reviewed hashes", async () => {
