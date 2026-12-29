@@ -1,6 +1,6 @@
 const PLAYER_ORIGIN = "https://pixzer-player-origin.vercel.app";
 const PREVIEW_PLAYER_ORIGIN =
-  "https://pixzer-player-origin-preview-santi-bnts-projects.vercel.app";
+  "https://pixzer-player-origin-preview.vercel.app";
 const LOCAL_PLAYER_ORIGINS = new Set([
   "http://localhost:3101",
   "http://127.0.0.1:3101",

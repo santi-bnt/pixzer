@@ -64,7 +64,7 @@ test("app frame-src admits the stable player origin and only the dedicated SameB
     null,
   );
   const previewOrigin =
-    "https://pixzer-player-origin-preview-santi-bnts-projects.vercel.app";
+    "https://pixzer-player-origin-preview.vercel.app";
   assert.equal(
     resolvePlayerFrameOrigin(previewOrigin, "production", "preview"),
     previewOrigin,
