@@ -1,0 +1,55 @@
+{
+    "outputDirectory":  "public",
+    "buildCommand":  "node verify-bundle.mjs",
+    "headers":  [
+                    {
+                        "headers":  [
+                                        {
+                                            "key":  "Content-Security-Policy",
+                                            "value":  "default-src \u0027none\u0027; base-uri \u0027none\u0027; form-action \u0027none\u0027; frame-ancestors \u0027self\u0027 https://pixzer-git-codex-sameboy-preview-iso-d03ce3-santi-bnts-projects.vercel.app; script-src \u0027self\u0027 \u0027wasm-unsafe-eval\u0027; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; img-src \u0027self\u0027 data: blob:; font-src \u0027self\u0027; connect-src \u0027self\u0027 blob:; media-src blob: data:; worker-src \u0027self\u0027 blob:; object-src \u0027none\u0027"
+                                        },
+                                        {
+                                            "key":  "Referrer-Policy",
+                                            "value":  "strict-origin"
+                                        },
+                                        {
+                                            "key":  "X-Content-Type-Options",
+                                            "value":  "nosniff"
+                                        },
+                                        {
+                                            "key":  "Cross-Origin-Resource-Policy",
+                                            "value":  "same-origin"
+                                        },
+                                        {
+                                            "key":  "Permissions-Policy",
+                                            "value":  "gamepad=(self), fullscreen=(self), screen-wake-lock=(self), camera=(), microphone=(), geolocation=()"
+                                        },
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "public, max-age=300"
+                                        }
+                                    ],
+                        "source":  "/(.*)"
+                    },
+                    {
+                        "headers":  [
+                                        {
+                                            "key":  "Content-Type",
+                                            "value":  "application/wasm"
+                                        }
+                                    ],
+                        "source":  "/sameboy/sameboy.wasm"
+                    },
+                    {
+                        "headers":  [
+                                        {
+                                            "key":  "Content-Type",
+                                            "value":  "text/javascript; charset=utf-8"
+                                        }
+                                    ],
+                        "source":  "/(.*)\\.mjs"
+                    }
+                ],
+    "installCommand":  "exit 0",
+    "framework":  null
+}

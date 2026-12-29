@@ -16,6 +16,7 @@
     "test:emulator": "node --test tests/unit/emulator/console-player-protocol.test.mjs tests/unit/emulator/rom-stream.test.mjs tests/unit/emulator/player-assets.test.mjs tests/unit/emulator/save-identity.test.mjs tests/unit/emulator/input-controls.test.mjs tests/unit/emulator/console-shell-colors.test.mjs tests/unit/emulator/player-launch-presentation.test.mjs",
     "test:e2e:emulator": "playwright test --config=playwright.emulator.config.mjs",
     "test:e2e:player-launch": "playwright test --config=playwright.player-launch.config.mjs",
+    "test:e2e:player-timeout": "playwright test --config=playwright.player-timeout.config.mjs",
     "test:e2e:controls": "playwright test --config=playwright.controls.config.mjs",
     "test:e2e:auth": "playwright test --config=playwright.password-input.config.mjs",
     "lint": "eslint .",
