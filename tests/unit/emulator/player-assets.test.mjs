@@ -46,7 +46,7 @@ test("player assets load only from the dedicated local origin", async () => {
   assert.doesNotMatch(vercelConfig, /script-src[^\n]*https?:/);
 });
 
-test("app frame-src admits only the stable player origin and dev loopback", () => {
+test("app frame-src admits the stable player origin and only the dedicated SameBoy origin in Preview", () => {
   assert.equal(
     resolvePlayerFrameOrigin("https://pixzer-player-origin.vercel.app", "production"),
     "https://pixzer-player-origin.vercel.app",
@@ -63,6 +63,28 @@ test("app frame-src admits only the stable player origin and dev loopback", () =
     resolvePlayerFrameOrigin("http://127.0.0.1:3101", "production"),
     null,
   );
+  const previewOrigin =
+    "https://pixzer-player-origin-preview-santi-bnts-projects.vercel.app";
+  assert.equal(
+    resolvePlayerFrameOrigin(previewOrigin, "production", "preview"),
+    previewOrigin,
+  );
+  assert.equal(
+    resolvePlayerFrameOrigin(previewOrigin, "production", "production"),
+    null,
+  );
+  assert.equal(
+    resolvePlayerFrameOrigin("https://pixzer-player-origin-m64lr91tb-santi-bnts-projects.vercel.app", "production", "preview"),
+    null,
+  );
+  assert.equal(
+    resolvePlayerFrameOrigin("https://pixzer-player-origin-m64lr91tb.vercel.com", "production", "preview"),
+    null,
+  );
+  assert.equal(
+    resolvePlayerFrameOrigin("https://pixzer-player-origin-m64lr91tb.vercel.app:8443", "production", "preview"),
+    null,
+  );
   assert.equal(resolvePlayerFrameOrigin("https://*.vercel.app", "production"), null);
   assert.equal(
     resolvePlayerFrameOrigin("https://pixzer-player-origin.vercel.app.evil.test", "production"),
@@ -75,6 +97,10 @@ test("app frame-src admits only the stable player origin and dev loopback", () =
   assert.equal(
     playerFrameSourcePolicy("https://pixzer-player-origin.vercel.app", "production"),
     "frame-src 'self' https://pixzer-player-origin.vercel.app",
+  );
+  assert.equal(
+    playerFrameSourcePolicy(previewOrigin, "production", "preview"),
+    `frame-src 'self' ${previewOrigin}`,
   );
   assert.equal(playerFrameSourcePolicy("", "production"), "frame-src 'self'");
 });

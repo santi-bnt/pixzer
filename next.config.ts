@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
             value: playerFrameSourcePolicy(
               process.env.PIXZER_EMULATOR_PLAYER_ORIGIN,
               process.env.NODE_ENV,
+              process.env.VERCEL_ENV,
             ),
           },
         ],
