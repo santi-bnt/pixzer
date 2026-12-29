@@ -168,6 +168,7 @@ export function ConsolePlayer({
   const containerRef = useRef<HTMLDivElement>(null);
   const developmentCommitCountRef = useRef(0);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const frameHandshakeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const romShaRef = useRef<string | null>(null);
@@ -816,6 +817,13 @@ export function ConsolePlayer({
         return;
       }
       if (message.type === "status") {
+        if (
+          message.status !== "loading" &&
+          frameHandshakeTimeoutRef.current !== null
+        ) {
+          clearTimeout(frameHandshakeTimeoutRef.current);
+          frameHandshakeTimeoutRef.current = null;
+        }
         if (message.status === "ready") {
           transitionPhase("ready", "core-game-started");
           setError(null);
@@ -862,7 +870,13 @@ export function ConsolePlayer({
       }
     }
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      if (frameHandshakeTimeoutRef.current !== null) {
+        clearTimeout(frameHandshakeTimeoutRef.current);
+        frameHandshakeTimeoutRef.current = null;
+      }
+    };
   }, [handleKey, loadLocalSave, playerOrigin, postToFrame, recordDiagnostic, saveLocal, transitionPhase]);
 
   useEffect(
@@ -1073,9 +1087,25 @@ export function ConsolePlayer({
       appOrigin: launch.sourceOrigin,
       playerOrigin,
     });
+    if (frameHandshakeTimeoutRef.current !== null)
+      clearTimeout(frameHandshakeTimeoutRef.current);
+    frameHandshakeTimeoutRef.current = setTimeout(() => {
+      frameHandshakeTimeoutRef.current = null;
+      transitionPhase("error", "iframe-handshake-timeout", { playerOrigin });
+      setError(
+        "The game file was downloaded and verified, but the isolated emulator did not start. The player origin may require sign-in or may be blocking this page from embedding it.",
+      );
+      setTechnicalError(
+        `No emulator status message was received from ${playerOrigin} within 12 seconds. Check that the player origin is reachable and permits this Preview in its frame policy.`,
+      );
+    }, 12_000);
   }
 
   function stopGame() {
+    if (frameHandshakeTimeoutRef.current !== null) {
+      clearTimeout(frameHandshakeTimeoutRef.current);
+      frameHandshakeTimeoutRef.current = null;
+    }
     abortRef.current?.abort();
     launchRef.current = null;
     frameRef.current?.remove();
