@@ -79,7 +79,9 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
     const source = audioContext.createBufferSource();
     source.buffer = buffer;
     source.connect(audioContext.destination);
-    const startAt = Math.max(audioContext.currentTime + 0.008, nextAudioTime);
+    // Keep successive frame buffers contiguous. A fixed lead added on every
+    // RAF tick creates a gap even when the next buffer is already scheduled.
+    const startAt = Math.max(audioContext.currentTime, nextAudioTime);
     source.start(startAt);
     nextAudioTime = startAt + buffer.duration;
     source.onended = () => source.disconnect();
