@@ -2,7 +2,7 @@ const MAX_ROM_BYTES = 16 * 1024 * 1024;
 const MAX_STATE_BYTES = 4 * 1024 * 1024;
 
 /** Direct pixzer host for the pinned SameBoy libretro core. */
-export async function createSameBoyRuntime({ createModule, canvas, audioContext }) {
+export async function createSameBoyRuntime({ createModule, canvas, audioContext, onDiagnostic }) {
   if (!canvas || typeof createModule !== "function") throw new TypeError("SameBoy runtime dependencies are missing");
   const coreModule = await createModule();
   const context = canvas.getContext("2d", { alpha: false, desynchronized: true });
@@ -83,7 +83,14 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext 
       }
       loaded = Boolean(copyIn(rom, load));
       if (!loaded) throw new Error("SameBoy rejected the ROM");
-      if (audioContext?.state === "suspended") await audioContext.resume().catch(() => undefined);
+      if (audioContext?.state === "suspended") {
+        const audioResumeStartedAt = performance.now();
+        onDiagnostic?.({ operation: "audio-resume", event: "started" });
+        await audioContext.resume().then(
+          () => onDiagnostic?.({ operation: "audio-resume", event: "completed", durationMs: Math.max(0, Math.round(performance.now() - audioResumeStartedAt)) }),
+          () => onDiagnostic?.({ operation: "audio-resume", event: "failed", durationMs: Math.max(0, Math.round(performance.now() - audioResumeStartedAt)), internalError: "audio-resume-rejected" }),
+        );
+      }
       this.runFrame();
     },
     setButtons(mask) {

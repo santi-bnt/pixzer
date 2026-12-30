@@ -18,6 +18,34 @@ function diagnostic(code, detail) {
   if (diagnosticsEnabled) send("diagnostic", { code, ...(detail ? { detail } : {}) });
 }
 
+function operation(name, event, detail = {}) {
+  if (!diagnosticsEnabled) return;
+  send("diagnostic", { code: "operation", operation: name, operationEvent: event, ...detail });
+}
+
+function sanitizedInternalError(error) {
+  if (error instanceof Error && ["core-load-failed", "rom-load-failed", "wasm-runtime-failed"].includes(error.message)) return error.message;
+  if (error instanceof RangeError) return "invalid-rom-payload";
+  if (error instanceof TypeError) return "sameboy-core-init-failed";
+  return "runtime-error";
+}
+
+async function measureOperation(name, work) {
+  const startedAt = performance.now();
+  operation(name, "started");
+  try {
+    const result = await work();
+    operation(name, "completed", { durationMs: Math.max(0, Math.round(performance.now() - startedAt)) });
+    return result;
+  } catch (error) {
+    operation(name, "failed", {
+      durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      internalError: sanitizedInternalError(error),
+    });
+    throw error;
+  }
+}
+
 function resumeAudio() {
   void runtime?.resumeAudio?.();
 }
@@ -37,17 +65,40 @@ function tick(time) {
 }
 
 async function createCoreModule() {
+  const wasmStartedAt = performance.now();
+  const scriptStartedAt = performance.now();
+  let wasmSettled = false;
+  operation("wasm-runtime", "started");
+  operation("core-script", "started");
   await new Promise((resolve, reject) => {
     window.Module = {
       onRuntimeInitialized: () => {
+        if (!wasmSettled) {
+          wasmSettled = true;
+          operation("wasm-runtime", "completed", { durationMs: Math.max(0, Math.round(performance.now() - wasmStartedAt)) });
+        }
         diagnostic("wasm-initialized", { stage: "create-audio-and-core" });
         resolve(window.Module);
       },
-      onAbort: () => reject(new Error("wasm-runtime-failed")),
+      onAbort: () => {
+        if (!wasmSettled) {
+          wasmSettled = true;
+          operation("wasm-runtime", "failed", { durationMs: Math.max(0, Math.round(performance.now() - wasmStartedAt)), internalError: "wasm-runtime-failed" });
+        }
+        reject(new Error("wasm-runtime-failed"));
+      },
     };
     const script = document.createElement("script");
     script.src = new URL("/sameboy/sameboy.js", location.origin).href;
-    script.onerror = () => reject(new Error("core-load-failed"));
+    script.onload = () => operation("core-script", "completed", { durationMs: Math.max(0, Math.round(performance.now() - scriptStartedAt)) });
+    script.onerror = () => {
+      operation("core-script", "failed", { durationMs: Math.max(0, Math.round(performance.now() - scriptStartedAt)), internalError: "core-load-failed" });
+      if (!wasmSettled) {
+        wasmSettled = true;
+        operation("wasm-runtime", "failed", { durationMs: Math.max(0, Math.round(performance.now() - wasmStartedAt)), internalError: "core-load-failed" });
+      }
+      reject(new Error("core-load-failed"));
+    };
     document.head.append(script);
   });
   return window.Module;
@@ -55,26 +106,46 @@ async function createCoreModule() {
 
 async function start(message) {
   startupStage = "validate-launch";
-  if (message.consoleId !== "gb" && message.consoleId !== "gbc") throw new Error("core-load-failed");
-  if (message.core !== "sameboy" || !(message.rom instanceof Blob) || !message.rom.size || message.rom.size > 16 * 1024 * 1024) throw new Error("rom-load-failed");
+  await measureOperation("launch-validation", () => {
+    if (message.consoleId !== "gb" && message.consoleId !== "gbc") throw new Error("core-load-failed");
+    if (message.core !== "sameboy" || !(message.rom instanceof Blob) || !message.rom.size || message.rom.size > 16 * 1024 * 1024) throw new Error("rom-load-failed");
+  });
   diagnostic("rom-received", { stage: startupStage });
   statusNode.textContent = "Loading Game Boy engine";
   startupStage = "load-runtime-module";
-  const [{ createSameBoyRuntime }, coreModule] = await Promise.all([import("/sameboy/sameboy-runtime.mjs"), createCoreModule()]);
+  const [{ createSameBoyRuntime }, coreModule] = await Promise.all([
+    measureOperation("runtime-module", () => import("/sameboy/sameboy-runtime.mjs")),
+    createCoreModule(),
+  ]);
   startupStage = "create-audio-and-core";
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  const audioContext = Audio ? new Audio() : null;
-  runtime = await createSameBoyRuntime({ createModule: () => Promise.resolve(coreModule), canvas, audioContext });
+  const audioContext = await measureOperation("audio-context", () => {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    return Audio ? new Audio() : null;
+  });
+  runtime = await measureOperation("sameboy-runtime", () => createSameBoyRuntime({
+    createModule: () => Promise.resolve(coreModule),
+    canvas,
+    audioContext,
+    onDiagnostic: ({ operation: operationName, event, durationMs, internalError }) => operation(operationName, event, {
+      ...(durationMs === undefined ? {} : { durationMs }),
+      ...(internalError === undefined ? {} : { internalError }),
+    }),
+  }));
   if (diagnosticsEnabled) window.__sameBoyRuntime = runtime;
   startupStage = "load-rom-bytes";
-  const rom = new Uint8Array(await message.rom.arrayBuffer());
-  await runtime.loadRom(rom);
+  const romBytes = await measureOperation("rom-bytes", () => message.rom.arrayBuffer());
+  const rom = new Uint8Array(romBytes);
+  await measureOperation("sameboy-load-rom", () => runtime.loadRom(rom));
   diagnostic("rom-loaded", { stage: startupStage });
   startupStage = "restore-initial-saves";
-  if (message.initialBattery instanceof Blob && message.initialBattery.size) runtime.restoreBattery(new Uint8Array(await message.initialBattery.arrayBuffer()));
-  if (message.initialState instanceof Blob && message.initialState.size) runtime.restoreState(new Uint8Array(await message.initialState.arrayBuffer()));
+  if (message.initialBattery instanceof Blob && message.initialBattery.size) {
+    await measureOperation("initial-battery", async () => runtime.restoreBattery(new Uint8Array(await message.initialBattery.arrayBuffer())));
+  }
+  if (message.initialState instanceof Blob && message.initialState.size) {
+    await measureOperation("initial-state", async () => runtime.restoreState(new Uint8Array(await message.initialState.arrayBuffer())));
+  }
   startupStage = "run-first-frame";
-  runtime.runFrame();
+  await measureOperation("first-frame", () => runtime.runFrame());
   startupStage = "ready";
   statusNode.remove();
   diagnostic("execution-started", { stage: "run-first-frame" });
@@ -107,11 +178,7 @@ window.addEventListener("message", (event) => {
     statusNode.textContent = "Starting Game Boy";
     send("status", { status: "loading" });
     start(message).catch((error) => {
-      const internalError = error instanceof Error && ["core-load-failed", "rom-load-failed", "wasm-runtime-failed"].includes(error.message)
-        ? error.message
-        : error instanceof RangeError ? "invalid-rom-payload"
-          : error instanceof TypeError ? "sameboy-core-init-failed"
-            : "runtime-error";
+      const internalError = sanitizedInternalError(error);
       diagnostic("runtime-error", { stage: startupStage, internalError });
       reportError(internalError === "rom-load-failed" ? "rom-load-failed" : "core-load-failed", internalError);
     });

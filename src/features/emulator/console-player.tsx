@@ -93,9 +93,13 @@ type LaunchMessage = {
 
 type PlayerPhase = "idle" | "downloading" | "verifying" | "launching" | "loading" | "ready" | "error";
 type SameBoyStartupStage = "iframe-loaded" | "frame-ready" | "rom-sent" | "rom-received" | "wasm-initialized" | "rom-loaded" | "execution-started";
+type SameBoyOperationName = "frame-load" | "frame-ready" | "rom-transfer" | "launch-validation" | "runtime-module" | "core-script" | "wasm-runtime" | "audio-context" | "sameboy-runtime" | "rom-bytes" | "sameboy-load-rom" | "audio-resume" | "initial-battery" | "initial-state" | "first-frame";
+type SameBoyOperationEvent = "started" | "completed" | "failed" | "pending";
+type SameBoyOperationRecord = { operation: SameBoyOperationName; event: SameBoyOperationEvent; elapsedMs: number; durationMs?: number; internalError?: string };
 type SameBoyStartupDiagnostic = {
   lastCompletedStage: SameBoyStartupStage | null;
   elapsedMs: number;
+  events: SameBoyOperationRecord[];
   failedStage?: string;
   internalError?: string;
 };
@@ -116,6 +120,23 @@ const SAMEBOY_INTERNAL_STAGE_LABELS: Record<string, string> = {
   "restore-initial-saves": "restauración de partidas iniciales",
   "run-first-frame": "inicio del primer frame",
   "waiting-for-frame-status": "recepción de respuesta del iframe",
+};
+const SAMEBOY_OPERATION_LABELS: Record<SameBoyOperationName, string> = {
+  "frame-load": "Carga del iframe",
+  "frame-ready": "Handshake ready",
+  "rom-transfer": "Transferencia de ROM",
+  "launch-validation": "Validación del mensaje de inicio",
+  "runtime-module": "Importación del módulo SameBoy",
+  "core-script": "Carga del script del core",
+  "wasm-runtime": "Inicialización del runtime WebAssembly",
+  "audio-context": "Creación de AudioContext",
+  "sameboy-runtime": "Creación del runtime SameBoy",
+  "rom-bytes": "Lectura de bytes de ROM",
+  "sameboy-load-rom": "Carga de ROM en SameBoy",
+  "audio-resume": "Reanudación de audio",
+  "initial-battery": "Restauración de batería inicial",
+  "initial-state": "Restauración de estado inicial",
+  "first-frame": "Ejecución del primer frame",
 };
 type PlayerDiagnostic = {
   at: string;
@@ -197,6 +218,7 @@ export function ConsolePlayer({
   const frameRef = useRef<HTMLIFrameElement>(null);
   const frameHandshakeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sameBoyDiagnosticStartedAtRef = useRef<number | null>(null);
+  const sameBoyPendingOperationsRef = useRef(new Set<SameBoyOperationName>());
   const abortRef = useRef<AbortController | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const romShaRef = useRef<string | null>(null);
@@ -240,33 +262,66 @@ export function ConsolePlayer({
   const [touchPrimaryPointer, setTouchPrimaryPointer] = useState(false);
   useEffect(() => {
     if (!directSameBoy) return;
-    if (process.env.NODE_ENV === "development") {
-      setSameBoyDiagnosticsEnabled(true);
-      return;
-    }
-    if (sameBoyDiagnosticsAllowed && new URLSearchParams(window.location.search).get("pixzerSameBoyDiag") === "1") {
+    const requested = new URLSearchParams(window.location.search).get("pixzerSameBoyDiag") === "1";
+    if (requested && (process.env.NODE_ENV === "development" || sameBoyDiagnosticsAllowed)) {
       setSameBoyDiagnosticsEnabled(true);
     }
   }, [directSameBoy, sameBoyDiagnosticsAllowed]);
   const beginSameBoyDiagnostic = useCallback(() => {
     if (!sameBoyDiagnosticsEnabled) return;
     sameBoyDiagnosticStartedAtRef.current = performance.now();
-    setSameBoyDiagnostic({ lastCompletedStage: null, elapsedMs: 0 });
+    sameBoyPendingOperationsRef.current.clear();
+    setSameBoyDiagnostic({ lastCompletedStage: null, elapsedMs: 0, events: [] });
   }, [sameBoyDiagnosticsEnabled]);
   const recordSameBoyStage = useCallback((stage: SameBoyStartupStage) => {
     const startedAt = sameBoyDiagnosticStartedAtRef.current;
     if (!sameBoyDiagnosticsEnabled || startedAt === null) return;
-    setSameBoyDiagnostic({ lastCompletedStage: stage, elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)) });
+    setSameBoyDiagnostic((previous) => ({
+      lastCompletedStage: stage,
+      elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      events: previous?.events ?? [],
+      ...(previous?.failedStage ? { failedStage: previous.failedStage } : {}),
+      ...(previous?.internalError ? { internalError: previous.internalError } : {}),
+    }));
+  }, [sameBoyDiagnosticsEnabled]);
+  const recordSameBoyOperation = useCallback((operation: SameBoyOperationName, event: SameBoyOperationEvent, durationMs?: number, internalError?: string) => {
+    const startedAt = sameBoyDiagnosticStartedAtRef.current;
+    if (!sameBoyDiagnosticsEnabled || startedAt === null) return;
+    if (event === "started") sameBoyPendingOperationsRef.current.add(operation);
+    else if (event === "completed" || event === "failed") sameBoyPendingOperationsRef.current.delete(operation);
+    const record: SameBoyOperationRecord = {
+      operation,
+      event,
+      elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      ...(durationMs === undefined ? {} : { durationMs }),
+      ...(internalError === undefined ? {} : { internalError }),
+    };
+    setSameBoyDiagnostic((previous) => ({
+      lastCompletedStage: previous?.lastCompletedStage ?? null,
+      elapsedMs: record.elapsedMs,
+      events: [...(previous?.events ?? []), record].slice(-80),
+      ...(previous?.failedStage ? { failedStage: previous.failedStage } : {}),
+      ...(previous?.internalError ? { internalError: previous.internalError } : {}),
+    }));
   }, [sameBoyDiagnosticsEnabled]);
   const failSameBoyDiagnostic = useCallback((failedStage: string, internalError: string) => {
     const startedAt = sameBoyDiagnosticStartedAtRef.current;
     if (!sameBoyDiagnosticsEnabled || startedAt === null) return;
+    const elapsedMs = Math.max(0, Math.round(performance.now() - startedAt));
+    const pendingEvents = [...sameBoyPendingOperationsRef.current].map((operation): SameBoyOperationRecord => ({
+      operation,
+      event: "pending",
+      elapsedMs,
+      internalError,
+    }));
     setSameBoyDiagnostic((previous) => ({
       lastCompletedStage: previous?.lastCompletedStage ?? null,
-      elapsedMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      elapsedMs,
+      events: [...(previous?.events ?? []), ...pendingEvents].slice(-80),
       failedStage: SAMEBOY_INTERNAL_STAGE_LABELS[failedStage] ?? failedStage,
       internalError,
     }));
+    sameBoyPendingOperationsRef.current.clear();
   }, [sameBoyDiagnosticsEnabled]);
   const keyStorageKey = controlPreferenceStorageKey(userId, consoleId);
   const gamepadStorageKey = gamepadPreferenceStorageKey(userId, consoleId);
@@ -863,6 +918,7 @@ export function ConsolePlayer({
       if (!message) return;
       if (message.type === "frame-ready") {
         recordSameBoyStage("frame-ready");
+        recordSameBoyOperation("frame-ready", "completed");
         recordDiagnostic("iframe-handshake-received");
         return;
       }
@@ -871,6 +927,9 @@ export function ConsolePlayer({
         return;
       }
       if (message.type === "diagnostic") {
+        if (message.code === "operation" && message.operation && message.operationEvent) {
+          recordSameBoyOperation(message.operation, message.operationEvent, message.durationMs, message.internalError);
+        }
         if (message.code === "rom-received" || message.code === "wasm-initialized" || message.code === "rom-loaded" || message.code === "execution-started") recordSameBoyStage(message.code);
         recordDiagnostic(message.code, {
           ...(message.bytes === undefined ? {} : { receivedBytes: message.bytes }),
@@ -943,7 +1002,7 @@ export function ConsolePlayer({
         frameHandshakeTimeoutRef.current = null;
       }
     };
-  }, [failSameBoyDiagnostic, handleKey, loadLocalSave, playerOrigin, postToFrame, recordDiagnostic, recordSameBoyStage, saveLocal, transitionPhase]);
+  }, [failSameBoyDiagnostic, handleKey, loadLocalSave, playerOrigin, postToFrame, recordDiagnostic, recordSameBoyOperation, recordSameBoyStage, saveLocal, transitionPhase]);
 
   useEffect(
     () => () => {
@@ -1114,6 +1173,7 @@ export function ConsolePlayer({
         ...(initialBattery ? { initialBattery } : {}),
       };
       beginSameBoyDiagnostic();
+      recordSameBoyOperation("frame-load", "started");
       transitionPhase("launching", "launch-message-prepared", { receivedBytes: rom.size });
     } catch (caught) {
       if (controller.signal.aborted) {
@@ -1146,9 +1206,12 @@ export function ConsolePlayer({
     const launch = launchRef.current;
     if (!frame || !launch) return;
     if (!playerOrigin) return;
+    recordSameBoyOperation("frame-load", "completed");
     recordSameBoyStage("iframe-loaded");
     recordDiagnostic("iframe-loaded", { playerOrigin });
+    recordSameBoyOperation("rom-transfer", "started");
     frame.postMessage(launch, playerOrigin);
+    recordSameBoyOperation("rom-transfer", "completed");
     recordSameBoyStage("rom-sent");
     launchRef.current = null;
     transitionPhase("loading", "launch-message-posted", {
@@ -1158,6 +1221,7 @@ export function ConsolePlayer({
     });
     if (frameHandshakeTimeoutRef.current !== null)
       clearTimeout(frameHandshakeTimeoutRef.current);
+    const startupTimeoutMs = sameBoyDiagnosticsEnabled ? 60_000 : 12_000;
     frameHandshakeTimeoutRef.current = setTimeout(() => {
       frameHandshakeTimeoutRef.current = null;
       failSameBoyDiagnostic("waiting-for-frame-status", "frame-status-timeout");
@@ -1166,9 +1230,9 @@ export function ConsolePlayer({
         "The game file was downloaded and verified, but the isolated emulator did not start. The player origin may require sign-in or may be blocking this page from embedding it.",
       );
       setTechnicalError(
-        `No emulator status message was received from ${playerOrigin} within 12 seconds. Check that the player origin is reachable and permits this Preview in its frame policy.`,
+        `No emulator status message was received from ${playerOrigin} within ${startupTimeoutMs / 1000} seconds. Check that the player origin is reachable and permits this Preview in its frame policy.`,
       );
-    }, 12_000);
+    }, startupTimeoutMs);
   }
 
   function stopGame() {
@@ -1297,6 +1361,13 @@ export function ConsolePlayer({
           elapsedMs: sameBoyDiagnostic?.elapsedMs ?? 0,
           ...(sameBoyDiagnostic?.failedStage ? { failedStage: sameBoyDiagnostic.failedStage } : {}),
           ...(sameBoyDiagnostic?.internalError ? { internalError: sameBoyDiagnostic.internalError } : {}),
+          events: (sameBoyDiagnostic?.events ?? []).map((event) => ({
+            label: SAMEBOY_OPERATION_LABELS[event.operation],
+            event: event.event,
+            elapsedMs: event.elapsedMs,
+            ...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
+            ...(event.internalError === undefined ? {} : { internalError: event.internalError }),
+          })),
         } : null}
         notice={notice}
         saveBusy={saveBusy}

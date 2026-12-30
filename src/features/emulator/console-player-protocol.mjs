@@ -69,6 +69,7 @@ export function parsePlayerFrameMessage(value, nonce) {
       "wasm-initialized",
       "rom-loaded",
       "execution-started",
+      "operation",
       "core-registry-validated",
       "rom-blob-accepted",
       "core-runtime-ready",
@@ -80,13 +81,19 @@ export function parsePlayerFrameMessage(value, nonce) {
     const bytes = value.bytes;
     const errorCode = SAFE_ERRORS.has(value.errorCode) ? value.errorCode : undefined;
     const stage = typeof value.stage === "string" && ["validate-launch", "load-runtime-module", "create-audio-and-core", "load-rom-bytes", "restore-initial-saves", "run-first-frame"].includes(value.stage) ? value.stage : undefined;
-    const internalError = typeof value.internalError === "string" && ["core-load-failed", "rom-load-failed", "invalid-rom-payload", "wasm-runtime-failed", "sameboy-core-init-failed", "sameboy-rejected-rom", "runtime-error"].includes(value.internalError) ? value.internalError : undefined;
+    const operation = typeof value.operation === "string" && ["frame-load", "frame-ready", "rom-transfer", "launch-validation", "runtime-module", "core-script", "wasm-runtime", "audio-context", "sameboy-runtime", "rom-bytes", "sameboy-load-rom", "audio-resume", "initial-battery", "initial-state", "first-frame"].includes(value.operation) ? value.operation : undefined;
+    const operationEvent = typeof value.operationEvent === "string" && ["started", "completed", "failed", "pending"].includes(value.operationEvent) ? value.operationEvent : undefined;
+    const durationMs = Number.isSafeInteger(value.durationMs) && value.durationMs >= 0 && value.durationMs <= 600_000 ? value.durationMs : undefined;
+    const internalError = typeof value.internalError === "string" && ["core-load-failed", "rom-load-failed", "invalid-rom-payload", "wasm-runtime-failed", "sameboy-core-init-failed", "sameboy-rejected-rom", "runtime-module-failed", "audio-context-failed", "audio-resume-rejected", "sameboy-load-failed", "first-frame-failed", "runtime-error"].includes(value.internalError) ? value.internalError : undefined;
     return {
       type: "diagnostic",
       code: value.code,
       ...(bytes === undefined ? {} : { bytes }),
       ...(errorCode === undefined ? {} : { errorCode }),
       ...(stage === undefined ? {} : { stage }),
+      ...(operation === undefined ? {} : { operation }),
+      ...(operationEvent === undefined ? {} : { operationEvent }),
+      ...(durationMs === undefined ? {} : { durationMs }),
       ...(internalError === undefined ? {} : { internalError }),
     };
   }

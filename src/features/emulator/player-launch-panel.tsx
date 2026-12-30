@@ -26,7 +26,7 @@ type PlayerLaunchPanelProps = {
   progress: number;
   error: string | null;
   technicalError: string | null;
-  sameBoyDiagnostic: { lastCompletedStage: string; elapsedMs: number; failedStage?: string; internalError?: string } | null;
+  sameBoyDiagnostic: { lastCompletedStage: string; elapsedMs: number; failedStage?: string; internalError?: string; events: { label: string; event: string; elapsedMs: number; durationMs?: number; internalError?: string }[] } | null;
   notice: string | null;
   saveBusy: boolean;
   storageOk: boolean;
@@ -71,6 +71,7 @@ export function PlayerLaunchPanel({
       sameBoyDiagnostic ? `Elapsed: ${sameBoyDiagnostic.elapsedMs} ms` : null,
       sameBoyDiagnostic?.failedStage ? `Failed stage: ${sameBoyDiagnostic.failedStage}` : null,
       sameBoyDiagnostic?.internalError ? `Internal error: ${sameBoyDiagnostic.internalError}` : null,
+      ...(sameBoyDiagnostic?.events.map((event) => `${event.label}: ${event.event} at ${event.elapsedMs} ms${event.durationMs === undefined ? "" : ` (${event.durationMs} ms)`}${event.internalError ? `; ${event.internalError}` : ""}`) ?? []),
     ].filter((line): line is string => line !== null);
     const text = diagnosticLines.join("\n");
     try {
@@ -226,6 +227,11 @@ export function PlayerLaunchPanel({
             <p><span className="font-semibold text-text">Tiempo transcurrido:</span> {sameBoyDiagnostic.elapsedMs} ms</p>
             {sameBoyDiagnostic.failedStage && <p><span className="font-semibold text-text">Etapa fallida:</span> {sameBoyDiagnostic.failedStage}</p>}
             {sameBoyDiagnostic.internalError && <p><span className="font-semibold text-text">Error interno sanitizado:</span> <code>{sameBoyDiagnostic.internalError}</code></p>}
+            {sameBoyDiagnostic.events.length > 0 && <ol aria-label="SameBoy startup operation timeline" className="mt-2 space-y-1 border-t border-token pt-2 font-mono text-[11px] leading-4">
+              {sameBoyDiagnostic.events.map((event, index) => <li className="break-words" key={`${event.label}-${event.event}-${index}`}>
+                {event.label}: {event.event} at {event.elapsedMs} ms{event.durationMs === undefined ? "" : ` (${event.durationMs} ms)`}{event.internalError ? `; ${event.internalError}` : ""}
+              </li>)}
+            </ol>}
           </section>}
           <p>Emulator assets must be served from the separate origin allowed by the player’s frame policy.</p>
         </div>

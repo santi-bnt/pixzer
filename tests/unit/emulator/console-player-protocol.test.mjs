@@ -141,6 +141,17 @@ test("accepts only allowlisted SameBoy startup stages and sanitized internal err
     }, "n"),
     { type: "status", status: "error" },
   );
+  assert.deepEqual(
+    parsePlayerFrameMessage({
+      type: "diagnostic",
+      code: "operation",
+      operation: "audio-resume",
+      operationEvent: "started",
+      nonce: "n",
+    }, "n"),
+    { type: "diagnostic", code: "operation", operation: "audio-resume", operationEvent: "started" },
+  );
+  assert.deepEqual(parsePlayerFrameMessage({ type: "diagnostic", code: "operation", operation: "audio-resume", operationEvent: "secret", nonce: "n" }, "n"), { type: "diagnostic", code: "operation", operation: "audio-resume" });
 });
 
 test("bounds save payloads and rejects malformed message values", () => {
