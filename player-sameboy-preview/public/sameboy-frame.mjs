@@ -1,6 +1,8 @@
 const statusNode = document.querySelector("#status");
 const canvas = document.querySelector("#screen");
 const audioButton = document.querySelector("#audio-enable");
+const audioTestButton = document.querySelector("#audio-test");
+const audioTestStatus = document.querySelector("#audio-test-status");
 const parentOrigin = document.referrer ? new URL(document.referrer).origin : "";
 const validNonce = (value) => typeof value === "string" && /^[a-f0-9-]{36}$/i.test(value);
 let nonce = "";
@@ -53,18 +55,116 @@ async function measureOperation(name, work) {
 function updateAudioButton() {
   const needsResume = Boolean(audioContext && audioContext.state !== "running" && audioContext.state !== "closed");
   audioButton.hidden = !runtime || !needsResume;
+  audioTestButton.hidden = !runtime || !diagnosticsEnabled;
   audioButton.disabled = audioResumePending;
   audioButton.textContent = audioResumePending ? "Enabling sound…" : audioResumeTimedOut ? "Retry sound" : "Enable sound";
   audioButton.setAttribute("aria-label", audioButton.textContent);
 }
 
+function audioPlatformState() {
+  const session = navigator.audioSession;
+  return {
+    contextState: audioContext?.state ?? "unavailable",
+    contextSampleRate: audioContext?.sampleRate ?? null,
+    audioSessionAvailable: Boolean(session),
+    audioSessionType: typeof session?.type === "string" ? session.type : "unavailable",
+    audioSessionState: typeof session?.state === "string" ? session.state : "unavailable",
+  };
+}
+
+function requestPlaybackAudioSession() {
+  const session = navigator.audioSession;
+  if (!session) return false;
+  try {
+    session.type = "playback";
+    return session.type === "playback";
+  } catch {
+    return false;
+  }
+}
+
+function reportAudioPlatformState(reason) {
+  if (!diagnosticsEnabled) return;
+  const state = audioPlatformState();
+  diagnostic("audio-platform-state", { reason, ...state });
+  if (!audioTestStatus.hidden) {
+    audioTestStatus.textContent = `${reason}: context=${state.contextState} ${state.contextSampleRate ?? "?"}Hz; audioSession=${state.audioSessionAvailable ? `${state.audioSessionType}/${state.audioSessionState}` : "unavailable"}`;
+  }
+}
+
 function resumeAudioFromGesture() {
   try {
     // Keep this call directly inside the trusted iframe gesture handler.
+    requestPlaybackAudioSession();
     runtime?.resumeAudio?.();
   } catch {
     updateAudioButton();
   }
+}
+
+function runTestSoundFromGesture() {
+  if (!diagnosticsEnabled || !runtime || !audioContext || !audioTestStatus) return;
+  const sessionTypeRequested = requestPlaybackAudioSession();
+  // resumeAudio invokes AudioContext.resume synchronously before returning its
+  // promise, preserving Safari's user activation. Do not await it here.
+  runtime.resumeAudio?.();
+
+  let oscillator;
+  let gain;
+  let analyser;
+  try {
+    oscillator = audioContext.createOscillator();
+    gain = audioContext.createGain();
+    analyser = audioContext.createAnalyser();
+    analyser.fftSize = 2048;
+    oscillator.frequency.value = 440;
+    gain.gain.value = 0.12;
+    oscillator.connect(gain);
+    gain.connect(analyser);
+    analyser.connect(audioContext.destination);
+    oscillator.start();
+  } catch {
+    audioTestStatus.hidden = false;
+    audioTestStatus.textContent = `Test tone setup failed; context=${audioContext.state}; audioSession=${audioPlatformState().audioSessionType}`;
+    return;
+  }
+
+  const startedAt = performance.now();
+  const samples = new Float32Array(analyser.fftSize);
+  let maxRms = 0;
+  let maxPeak = 0;
+  let finished = false;
+  audioTestStatus.hidden = false;
+  audioTestStatus.textContent = `Starting 440 Hz test; context=${audioContext.state}; audioSession=${audioPlatformState().audioSessionType}`;
+  diagnostic("audio-test-tone", { event: "started", ...audioPlatformState(), sessionTypeRequested });
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearInterval(pollTimer);
+    clearTimeout(timeoutTimer);
+    try { oscillator.stop(); } catch { /* Already stopped by the audio device. */ }
+    oscillator.disconnect();
+    gain.disconnect();
+    analyser.disconnect();
+    const state = audioPlatformState();
+    const signalDetected = maxRms > 0.005;
+    audioTestStatus.textContent = `440 Hz test: context=${state.contextState} ${state.contextSampleRate ?? "?"}Hz; audioSession=${state.audioSessionAvailable ? `${state.audioSessionType}/${state.audioSessionState}` : "unavailable"}; analyser to destination RMS=${maxRms.toFixed(4)} peak=${maxPeak.toFixed(4)}; ${signalDetected ? "signal detected" : "no analyser signal"} (${Math.round(performance.now() - startedAt)} ms)`;
+    diagnostic("audio-test-tone", { event: signalDetected ? "completed" : "no-signal", ...state, rms: Number(maxRms.toFixed(4)), peak: Number(maxPeak.toFixed(4)), durationMs: Math.max(0, Math.round(performance.now() - startedAt)) });
+  };
+  const pollTimer = setInterval(() => {
+    analyser.getFloatTimeDomainData(samples);
+    let sumSquares = 0;
+    let peak = 0;
+    for (const sample of samples) {
+      sumSquares += sample * sample;
+      peak = Math.max(peak, Math.abs(sample));
+    }
+    maxRms = Math.max(maxRms, Math.sqrt(sumSquares / samples.length));
+    maxPeak = Math.max(maxPeak, peak);
+    if (maxRms > 0.005 || performance.now() - startedAt >= 1500) finish();
+  }, 80);
+  const timeoutTimer = setTimeout(finish, 1700);
 }
 
 function reportError(code, internalError) {
@@ -144,13 +244,19 @@ async function start(message) {
     // Audio setup is optional; it must never block the game runtime.
     audioContext = null;
   }
+  const playbackSessionRequested = requestPlaybackAudioSession();
   audioContext?.addEventListener?.("statechange", () => {
     if (audioContext?.state === "running") {
       audioResumePending = false;
       audioResumeTimedOut = false;
     }
+    reportAudioPlatformState("AudioContext statechange");
     updateAudioButton();
   });
+  navigator.audioSession?.addEventListener?.("statechange", () => reportAudioPlatformState("audioSession statechange"));
+  document.addEventListener("visibilitychange", () => reportAudioPlatformState(`page ${document.visibilityState}`));
+  window.addEventListener("pageshow", () => reportAudioPlatformState("pageshow"));
+  if (diagnosticsEnabled) diagnostic("audio-platform-state", { reason: "context-created", ...audioPlatformState(), playbackSessionRequested });
   updateAudioButton();
   runtime = await measureOperation("sameboy-runtime", () => createSameBoyRuntime({
     createModule: () => Promise.resolve(coreModule),
@@ -170,6 +276,15 @@ async function start(message) {
     },
   }));
   updateAudioButton();
+  audioTestButton.addEventListener("pointerdown", (event) => {
+    if (!diagnosticsEnabled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    runTestSoundFromGesture();
+  }, { passive: false });
+  audioTestButton.addEventListener("click", (event) => {
+    if (event.detail === 0) runTestSoundFromGesture();
+  });
   audioButton.addEventListener("click", (event) => {
     // Pointer activation already ran on pointerdown; this keeps assistive
     // activation working without issuing a second resume call for one tap.

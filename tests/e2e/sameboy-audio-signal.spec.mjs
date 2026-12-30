@@ -184,3 +184,86 @@ test("SameBoy 440 Hz tone fixture preserves PCM level, stereo routing, and desti
   expect(measured.maxBoundaryJump).toBeLessThan(measured.maxInternalStep * 1.5, "frame boundaries must not add a larger discontinuity than the waveform itself");
   expect(measured.monotonicStarts).toBe(true);
 });
+
+test("iframe test sound reports Safari audio-session, running state, and analyser output", async ({ page }) => {
+  const sourceRom = await readFile(path.resolve("artifacts/sameboy-build/game2048/source/2048.gb"));
+  const toneRom = createToneRom(sourceRom);
+  const host = `<!doctype html><meta name="referrer" content="strict-origin"><script>
+    window.__audioDiagnosticMessages = [];
+    addEventListener("message", async (event) => {
+      if (event.data?.type === "diagnostic") window.__audioDiagnosticMessages.push(event.data);
+      if (event.data?.type !== "frame-ready" || window.__launchSent) return;
+      window.__launchSent = true;
+      const rom = await fetch("/test-tone.gb").then((response) => response.blob());
+      event.source.postMessage({ type: "pixzer-launch", nonce: "11111111-2222-4333-8444-555555555555", consoleId: "gb", core: "sameboy", rom, diagnosticsEnabled: true }, event.origin);
+    });
+  </script><iframe allow="autoplay" referrerpolicy="origin" sandbox="allow-scripts allow-same-origin" src="/sameboy-frame.html"></iframe>`;
+  await page.addInitScript(() => {
+    const sessionListeners = [];
+    const audioSession = {
+      type: "ambient",
+      state: "inactive",
+      addEventListener(type, listener) { if (type === "statechange") sessionListeners.push(listener); },
+      setState(state) { this.state = state; for (const listener of sessionListeners) listener(); },
+    };
+    Object.defineProperty(navigator, "audioSession", { configurable: true, value: audioSession });
+    window.__audioDiagnosticCapture = { contextCount: 0, analyzerToDestination: false, resumeCalls: 0, starts: 0 };
+    window.AudioContext = class {
+      state = "suspended";
+      sampleRate = 44_100;
+      currentTime = 0;
+      destination = { name: "destination" };
+      listeners = [];
+      constructor() { window.__audioDiagnosticCapture.contextCount += 1; window.__audioDiagnosticContext = this; }
+      addEventListener(type, listener) { if (type === "statechange") this.listeners.push(listener); }
+      resume() {
+        window.__audioDiagnosticCapture.resumeCalls += 1;
+        this.state = "running";
+        for (const listener of this.listeners) listener();
+        return Promise.resolve();
+      }
+      createBuffer(channels, frames, sampleRate) {
+        const data = Array.from({ length: channels }, () => new Float32Array(frames));
+        return { numberOfChannels: channels, length: frames, sampleRate, duration: frames / sampleRate, getChannelData: (channel) => data[channel] };
+      }
+      createBufferSource() { return { buffer: null, connect() {}, start() {}, disconnect() {} }; }
+      createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
+      createOscillator() {
+        const capture = window.__audioDiagnosticCapture;
+        return {
+          frequency: { value: 0 },
+          connect() {},
+          start() { capture.starts += 1; window.__testToneStarted = true; audioSession.setState("active"); },
+          stop() {},
+          disconnect() {},
+        };
+      }
+      createAnalyser() {
+        const capture = window.__audioDiagnosticCapture;
+        return {
+          fftSize: 2048,
+          connect(target) { capture.analyzerToDestination = target === window.__audioDiagnosticContext.destination; },
+          disconnect() {},
+          getFloatTimeDomainData(samples) {
+            for (let index = 0; index < samples.length; index += 1) samples[index] = window.__testToneStarted ? 0.12 * Math.sin(2 * Math.PI * 440 * index / 44_100) : 0;
+          },
+        };
+      }
+    };
+  });
+  await page.route("http://127.0.0.1:3101/audio-test-host.html", (route) => route.fulfill({ status: 200, contentType: "text/html", body: host }));
+  await page.route("http://127.0.0.1:3101/test-tone.gb", (route) => route.fulfill({ status: 200, contentType: "application/octet-stream", body: toneRom }));
+  await page.goto("http://127.0.0.1:3101/audio-test-host.html");
+  const frame = page.frame({ url: /sameboy-frame\.html/ });
+  expect(frame).toBeTruthy();
+  await frame?.locator("#status").waitFor({ state: "detached", timeout: 20_000 });
+  const testSound = frame?.getByRole("button", { name: "Test sound" });
+  await expect(testSound).toBeVisible();
+  await testSound?.click();
+  await expect(frame?.locator("#audio-test-status")).toContainText("signal detected", { timeout: 3_000 });
+  await expect(frame?.locator("#audio-test-status")).toContainText("context=running 44100Hz");
+  await expect(frame?.locator("#audio-test-status")).toContainText("audioSession=playback/active");
+  await expect(frame?.locator("#audio-test-status")).toContainText("analyser to destination RMS=0.0850 peak=0.1200");
+  const captured = await frame?.evaluate(() => ({ ...window.__audioDiagnosticCapture, audioSessionType: navigator.audioSession.type, audioContextState: window.__audioDiagnosticContext.state }));
+  expect(captured).toEqual({ contextCount: 1, analyzerToDestination: true, resumeCalls: 1, starts: 1, audioSessionType: "playback", audioContextState: "running" });
+});
