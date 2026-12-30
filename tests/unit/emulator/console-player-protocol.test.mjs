@@ -193,6 +193,44 @@ test("bounds save payloads and rejects malformed message values", () => {
   assert.equal(parsePlayerFrameMessage(null, "n"), null);
 });
 
+test("accepts bounded audio A/B measurements only from the nonce-bound player diagnostic", () => {
+  const message = parsePlayerFrameMessage({
+    type: "diagnostic",
+    code: "audio-test-tone",
+    event: "completed",
+    contextState: "running",
+    contextSampleRate: 48000,
+    audioSessionAvailable: false,
+    audioSessionType: "unavailable",
+    audioSessionState: "unavailable",
+    rms: 0.0849,
+    peak: 0.12,
+    durationMs: 80,
+    nonce: "n",
+  }, "n");
+  assert.deepEqual(message, {
+    type: "diagnostic",
+    code: "audio-test-tone",
+    durationMs: 80,
+    audioTestEvent: "completed",
+    audioPath: "iframe",
+    contextState: "running",
+    contextSampleRate: 48000,
+    audioSessionAvailable: false,
+    audioSessionType: "unavailable",
+    audioSessionState: "unavailable",
+    rms: 0.0849,
+    peak: 0.12,
+    signalDetected: true,
+  });
+  assert.equal(parsePlayerFrameMessage({ type: "diagnostic", code: "audio-test-tone", event: "completed", rms: 0.1, peak: 0.2, nonce: "old" }, "n"), null);
+  const bounded = parsePlayerFrameMessage({ type: "diagnostic", code: "audio-test-tone", event: "completed", contextSampleRate: 999999, rms: 4, peak: -1, nonce: "n" }, "n");
+  assert.equal(bounded?.type, "diagnostic");
+  assert.equal(bounded?.contextSampleRate, undefined);
+  assert.equal(bounded?.rms, undefined);
+  assert.equal(bounded?.peak, undefined);
+});
+
 test("requires a distinct HTTPS player origin outside local development", () => {
   assert.equal(resolvePlayerOrigin("", "https://pixzer.vercel.app"), null);
   assert.equal(

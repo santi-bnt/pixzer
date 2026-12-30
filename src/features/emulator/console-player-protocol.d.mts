@@ -11,7 +11,7 @@ export type PlayerFrameMessage =
     }
   | {
       type: "diagnostic";
-      code: "rom-received" | "wasm-initialized" | "rom-loaded" | "execution-started" | "operation" | "core-registry-validated" | "rom-blob-accepted" | "core-runtime-ready" | "runtime-error" | "runtime-rejection";
+      code: "rom-received" | "wasm-initialized" | "rom-loaded" | "execution-started" | "operation" | "core-registry-validated" | "rom-blob-accepted" | "core-runtime-ready" | "runtime-error" | "runtime-rejection" | "audio-test-tone";
       bytes?: number;
       errorCode?: string;
       stage?: string;
@@ -19,6 +19,16 @@ export type PlayerFrameMessage =
       operationEvent?: "started" | "completed" | "failed" | "pending";
       durationMs?: number;
       internalError?: string;
+      audioTestEvent?: "started" | "completed" | "no-signal";
+      audioPath?: "iframe";
+      contextState?: "running" | "suspended" | "closed" | "unavailable";
+      contextSampleRate?: number | null;
+      audioSessionAvailable?: boolean;
+      audioSessionType?: string;
+      audioSessionState?: "active" | "interrupted" | "inactive" | "unavailable";
+      rms?: number;
+      peak?: number;
+      signalDetected?: boolean;
     }
   | { type: "save-state" | "save-battery"; payload: Uint8Array | ArrayBuffer }
   | { type: "request-load-state" | "request-load-battery" | "frame-exit" };

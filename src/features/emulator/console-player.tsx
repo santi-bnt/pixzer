@@ -103,6 +103,69 @@ type SameBoyStartupDiagnostic = {
   failedStage?: string;
   internalError?: string;
 };
+type SameBoyAudioPath = "main" | "iframe";
+type SameBoyAudioMeasurement = {
+  path: SameBoyAudioPath;
+  contextState: string;
+  contextSampleRate: number | null;
+  audioSessionAvailable: boolean;
+  audioSessionType: string;
+  audioSessionState: string;
+  rms: number;
+  peak: number;
+  signalDetected: boolean;
+  durationMs: number;
+};
+type SameBoyAudioComparison = { main: SameBoyAudioMeasurement | null; iframe: SameBoyAudioMeasurement | null };
+type AudioSessionSnapshot = { available: boolean; type: string; state: string };
+const SAMEBOY_AUDIO_COMPARISON_KEY = "pixzer-sameboy-audio-ab-v1";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStoredAudioMeasurement(value: unknown, path: SameBoyAudioPath): value is SameBoyAudioMeasurement {
+  if (!isRecord(value)) return false;
+  return value.path === path &&
+    typeof value.contextState === "string" && value.contextState.length <= 24 &&
+    (value.contextSampleRate === null || (typeof value.contextSampleRate === "number" && Number.isSafeInteger(value.contextSampleRate) && value.contextSampleRate >= 8000 && value.contextSampleRate <= 192000)) &&
+    typeof value.audioSessionAvailable === "boolean" &&
+    typeof value.audioSessionType === "string" && value.audioSessionType.length <= 32 &&
+    typeof value.audioSessionState === "string" && value.audioSessionState.length <= 24 &&
+    typeof value.rms === "number" && Number.isFinite(value.rms) && value.rms >= 0 && value.rms <= 1.5 &&
+    typeof value.peak === "number" && Number.isFinite(value.peak) && value.peak >= 0 && value.peak <= 1.5 &&
+    typeof value.signalDetected === "boolean" &&
+    typeof value.durationMs === "number" && Number.isSafeInteger(value.durationMs) && value.durationMs >= 0 && value.durationMs <= 60_000;
+}
+
+function readSameBoyAudioComparison(): SameBoyAudioComparison {
+  const empty = { main: null, iframe: null };
+  if (typeof window === "undefined") return empty;
+  try {
+    const parsed: unknown = JSON.parse(window.sessionStorage.getItem(SAMEBOY_AUDIO_COMPARISON_KEY) ?? "null");
+    if (!isRecord(parsed)) return empty;
+    return {
+      main: isStoredAudioMeasurement(parsed.main, "main") ? parsed.main : null,
+      iframe: isStoredAudioMeasurement(parsed.iframe, "iframe") ? parsed.iframe : null,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function requestPlaybackAudioSession(): AudioSessionSnapshot {
+  let session: unknown;
+  try { session = Reflect.get(navigator, "audioSession"); } catch { session = null; }
+  if (!isRecord(session)) return { available: false, type: "unavailable", state: "unavailable" };
+  try { Reflect.set(session, "type", "playback"); } catch { /* Feature may be read-only or unavailable in this frame. */ }
+  const type = Reflect.get(session, "type");
+  const state = Reflect.get(session, "state");
+  return {
+    available: true,
+    type: typeof type === "string" && /^[a-z-]{1,32}$/.test(type) ? type : "unavailable",
+    state: typeof state === "string" && /^[a-z-]{1,24}$/.test(state) ? state : "unavailable",
+  };
+}
 const SAMEBOY_STAGE_LABELS: Record<SameBoyStartupStage, string> = {
   "iframe-loaded": "Carga del iframe",
   "frame-ready": "Recepción del mensaje ready",
@@ -217,6 +280,7 @@ export function ConsolePlayer({
   const containerRef = useRef<HTMLDivElement>(null);
   const developmentCommitCountRef = useRef(0);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const mainAudioContextRef = useRef<AudioContext | null>(null);
   const frameHandshakeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sameBoyDiagnosticStartedAtRef = useRef<number | null>(null);
   const sameBoyPendingOperationsRef = useRef(new Set<SameBoyOperationName>());
@@ -247,6 +311,8 @@ export function ConsolePlayer({
   const [technicalError, setTechnicalError] = useState<string | null>(null);
   const [sameBoyDiagnosticsEnabled, setSameBoyDiagnosticsEnabled] = useState(false);
   const [sameBoyDiagnostic, setSameBoyDiagnostic] = useState<SameBoyStartupDiagnostic | null>(null);
+  const [sameBoyAudioComparison, setSameBoyAudioComparison] = useState<SameBoyAudioComparison>(readSameBoyAudioComparison);
+  const [sameBoyMainAudioTestPending, setSameBoyMainAudioTestPending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
   const [storageOk, setStorageOk] = useState(true);
@@ -268,12 +334,96 @@ export function ConsolePlayer({
       setSameBoyDiagnosticsEnabled(true);
     }
   }, [directSameBoy, sameBoyDiagnosticsAllowed]);
+  useEffect(() => () => {
+    const context = mainAudioContextRef.current;
+    if (context && context.state !== "closed") void context.close().catch(() => {});
+  }, []);
   const beginSameBoyDiagnostic = useCallback(() => {
     if (!sameBoyDiagnosticsEnabled) return;
     sameBoyDiagnosticStartedAtRef.current = performance.now();
     sameBoyPendingOperationsRef.current.clear();
     setSameBoyDiagnostic({ lastCompletedStage: null, elapsedMs: 0, events: [] });
   }, [sameBoyDiagnosticsEnabled]);
+  const recordSameBoyAudioMeasurement = useCallback((measurement: SameBoyAudioMeasurement) => {
+    setSameBoyAudioComparison((previous) => {
+      const next = { ...previous, [measurement.path]: measurement };
+      try { window.sessionStorage.setItem(SAMEBOY_AUDIO_COMPARISON_KEY, JSON.stringify(next)); } catch { /* Keep the visible result even if storage is unavailable. */ }
+      return next;
+    });
+  }, []);
+  const runSameBoyMainAudioTest = useCallback(() => {
+    if (!sameBoyDiagnosticsEnabled || sameBoyMainAudioTestPending) return;
+    setSameBoyMainAudioTestPending(true);
+    const startedAt = performance.now();
+    const audioSession = requestPlaybackAudioSession();
+    let context = mainAudioContextRef.current;
+    let analyser: AnalyserNode | null = null;
+    let gain: GainNode | null = null;
+    let oscillator: OscillatorNode | null = null;
+    let maxRms = 0;
+    let maxPeak = 0;
+    let finished = false;
+    let pollTimer: number | null = null;
+    let timeoutTimer: number | null = null;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (timeoutTimer !== null) window.clearTimeout(timeoutTimer);
+      try { oscillator?.stop(); } catch { /* The short test tone may already have stopped. */ }
+      oscillator?.disconnect();
+      gain?.disconnect();
+      analyser?.disconnect();
+      const measurement: SameBoyAudioMeasurement = {
+        path: "main",
+        contextState: context?.state ?? "unavailable",
+        contextSampleRate: context?.sampleRate ?? null,
+        audioSessionAvailable: audioSession.available,
+        audioSessionType: audioSession.type,
+        audioSessionState: audioSession.state,
+        rms: Number(maxRms.toFixed(4)),
+        peak: Number(maxPeak.toFixed(4)),
+        signalDetected: maxRms > 0.005,
+        durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      };
+      recordSameBoyAudioMeasurement(measurement);
+      setSameBoyMainAudioTestPending(false);
+    };
+    try {
+      if (!context || context.state === "closed") {
+        context = new window.AudioContext();
+        mainAudioContextRef.current = context;
+      }
+      if (context.state !== "running") void context.resume().catch(() => {});
+      oscillator = context.createOscillator();
+      gain = context.createGain();
+      analyser = context.createAnalyser();
+      analyser.fftSize = 2048;
+      oscillator.frequency.value = 440;
+      gain.gain.value = 0.12;
+      oscillator.connect(gain);
+      gain.connect(analyser);
+      analyser.connect(context.destination);
+      oscillator.start();
+    } catch {
+      finish();
+      return;
+    }
+    const samples = new Float32Array(analyser.fftSize);
+    pollTimer = window.setInterval(() => {
+      analyser?.getFloatTimeDomainData(samples);
+      let sumSquares = 0;
+      let peak = 0;
+      for (const sample of samples) {
+        sumSquares += sample * sample;
+        peak = Math.max(peak, Math.abs(sample));
+      }
+      maxRms = Math.max(maxRms, Math.sqrt(sumSquares / samples.length));
+      maxPeak = Math.max(maxPeak, peak);
+      if (maxRms > 0.005 || performance.now() - startedAt >= 1500) finish();
+    }, 80);
+    timeoutTimer = window.setTimeout(finish, 1700);
+  }, [recordSameBoyAudioMeasurement, sameBoyDiagnosticsEnabled, sameBoyMainAudioTestPending]);
   const recordSameBoyStage = useCallback((stage: SameBoyStartupStage) => {
     const startedAt = sameBoyDiagnosticStartedAtRef.current;
     if (!sameBoyDiagnosticsEnabled || startedAt === null) return;
@@ -928,6 +1078,24 @@ export function ConsolePlayer({
         return;
       }
       if (message.type === "diagnostic") {
+        if (
+          message.code === "audio-test-tone" &&
+          message.audioPath === "iframe" &&
+          (message.audioTestEvent === "completed" || message.audioTestEvent === "no-signal")
+        ) {
+          recordSameBoyAudioMeasurement({
+            path: "iframe",
+            contextState: message.contextState ?? "unavailable",
+            contextSampleRate: message.contextSampleRate ?? null,
+            audioSessionAvailable: message.audioSessionAvailable ?? false,
+            audioSessionType: message.audioSessionType ?? "unavailable",
+            audioSessionState: message.audioSessionState ?? "unavailable",
+            rms: message.rms ?? 0,
+            peak: message.peak ?? 0,
+            signalDetected: message.signalDetected ?? false,
+            durationMs: message.durationMs ?? 0,
+          });
+        }
         if (message.code === "operation" && message.operation && message.operationEvent) {
           recordSameBoyOperation(message.operation, message.operationEvent, message.durationMs, message.internalError);
         }
@@ -1003,7 +1171,7 @@ export function ConsolePlayer({
         frameHandshakeTimeoutRef.current = null;
       }
     };
-  }, [failSameBoyDiagnostic, handleKey, loadLocalSave, playerOrigin, postToFrame, recordDiagnostic, recordSameBoyOperation, recordSameBoyStage, saveLocal, transitionPhase]);
+  }, [failSameBoyDiagnostic, handleKey, loadLocalSave, playerOrigin, postToFrame, recordDiagnostic, recordSameBoyAudioMeasurement, recordSameBoyOperation, recordSameBoyStage, saveLocal, transitionPhase]);
 
   useEffect(
     () => () => {
@@ -1525,6 +1693,27 @@ export function ConsolePlayer({
                     {sameBoyDiagnostic.events.map((event, index) => <p className="break-words" key={`${event.operation}-${event.event}-${index}`}>
                       {SAMEBOY_OPERATION_LABELS[event.operation]}: {event.event} at {event.elapsedMs} ms{event.durationMs === undefined ? "" : ` (${event.durationMs} ms)`}{event.internalError ? `; ${event.internalError}` : ""}
                     </p>)}
+                    <section aria-label="Audio A/B comparison" className="mt-3 grid gap-2 border-t border-token pt-3" data-testid="sameboy-audio-ab-comparison">
+                      <p className="font-sans text-xs font-semibold">A/B test tone (440 Hz)</p>
+                      <button className="min-h-10 w-fit rounded-lg border border-token px-3 font-sans text-xs" disabled={sameBoyMainAudioTestPending} onClick={runSameBoyMainAudioTest} type="button">
+                        {sameBoyMainAudioTestPending ? "Measuring main page…" : "Test sound on main page"}
+                      </button>
+                      <p className="font-sans text-xs text-subtle">Then use “Test sound” inside the player iframe. Measurements remain here for this browser session.</p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {(["main", "iframe"] as const).map((path) => {
+                          const measurement = sameBoyAudioComparison[path];
+                          return <div className="rounded-lg border border-token p-2" key={path}>
+                            <p className="font-sans text-xs font-semibold">{path === "main" ? "Main page" : "Player iframe"}</p>
+                            {measurement ? <>
+                              <p>Context: {measurement.contextState}{measurement.contextSampleRate === null ? "" : ` · ${measurement.contextSampleRate} Hz`}</p>
+                              <p>audioSession: {measurement.audioSessionAvailable ? `${measurement.audioSessionType} / ${measurement.audioSessionState}` : "unavailable"}</p>
+                              <p>RMS: {measurement.rms.toFixed(4)} · peak: {measurement.peak.toFixed(4)} · {measurement.signalDetected ? "signal detected" : "no signal"}</p>
+                              <p>Elapsed: {measurement.durationMs} ms</p>
+                            </> : <p className="text-subtle">Not tested</p>}
+                          </div>;
+                        })}
+                      </div>
+                    </section>
                   </div>
                 </details>}
                 <div className="mt-4 grid gap-3 rounded-2xl border border-token p-3 sm:grid-cols-2">
