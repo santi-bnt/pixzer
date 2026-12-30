@@ -25,6 +25,62 @@ test("shows temporary SameBoy startup stages in Technical details", async ({ pag
   await frame?.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
 });
 
+test("keeps the mobile emulator error panel scrollable and copyable in portrait and landscape", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (value) => { window.__pixzerCopiedDiagnostics = value; } },
+    });
+  });
+  await page.route("**/api/games/local-controls-fixture/download", async (route) => {
+    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "download-unavailable" }) });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dev-test/emulator-controls?console=gb");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+
+  const panel = page.getByTestId("player-launch-panel");
+  const details = page.getByTestId("player-technical-details");
+  const copy = page.getByRole("button", { name: "Copy diagnostics" });
+  await expect(panel).toHaveAttribute("data-error-panel", "true");
+  await expect(details).toBeVisible();
+  expect(await details.evaluate((element) => element.open)).toBe(false);
+  await expect(copy).toBeVisible();
+  await copy.click();
+  await expect(page.getByRole("status")).toContainText("Diagnostics copied.");
+  const copied = await page.evaluate(() => window.__pixzerCopiedDiagnostics);
+  expect(copied).toContain("Phase: error");
+  expect(copied).toContain("Technical detail:");
+
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    await details.locator("summary").click();
+    const metrics = await panel.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        height: bounds.height,
+        viewportHeight: window.visualViewport?.height ?? window.innerHeight,
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight,
+        overflowY: getComputedStyle(element).overflowY,
+      };
+    });
+    expect(metrics.height).toBeLessThanOrEqual(metrics.viewportHeight);
+    expect(metrics.overflowY).toBe("auto");
+    if (viewport.height < viewport.width) expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    await panel.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    const detailsVisible = await details.evaluate((element) => {
+      const detailBounds = element.getBoundingClientRect();
+      const panelBounds = element.closest("[data-error-panel]")?.getBoundingClientRect();
+      return Boolean(panelBounds && element.open && detailBounds.top >= panelBounds.top && detailBounds.bottom <= panelBounds.bottom);
+    });
+    expect(detailsVisible).toBe(true);
+    const selection = await details.locator("p").first().evaluate((element) => getComputedStyle(element).userSelect);
+    expect(selection).toBe("text");
+    await details.locator("summary").click();
+  }
+});
+
 test("Game Boy direct SameBoy engine runs through the isolated pixzer frame and existing controls", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const romPath = path.resolve("artifacts/sameboy-build/game2048/source/2048.gb");
