@@ -65,6 +65,10 @@ export function parsePlayerFrameMessage(value, nonce) {
 
   if (value.type === "diagnostic") {
     const allowedCodes = new Set([
+      "rom-received",
+      "wasm-initialized",
+      "rom-loaded",
+      "execution-started",
       "core-registry-validated",
       "rom-blob-accepted",
       "core-runtime-ready",
@@ -75,11 +79,15 @@ export function parsePlayerFrameMessage(value, nonce) {
     if (value.bytes !== undefined && (!Number.isSafeInteger(value.bytes) || value.bytes < 0 || value.bytes > PLAYER_MAX_ROM_BYTES)) return null;
     const bytes = value.bytes;
     const errorCode = SAFE_ERRORS.has(value.errorCode) ? value.errorCode : undefined;
+    const stage = typeof value.stage === "string" && ["validate-launch", "load-runtime-module", "create-audio-and-core", "load-rom-bytes", "restore-initial-saves", "run-first-frame"].includes(value.stage) ? value.stage : undefined;
+    const internalError = typeof value.internalError === "string" && ["core-load-failed", "rom-load-failed", "invalid-rom-payload", "wasm-runtime-failed", "sameboy-core-init-failed", "sameboy-rejected-rom", "runtime-error"].includes(value.internalError) ? value.internalError : undefined;
     return {
       type: "diagnostic",
       code: value.code,
       ...(bytes === undefined ? {} : { bytes }),
       ...(errorCode === undefined ? {} : { errorCode }),
+      ...(stage === undefined ? {} : { stage }),
+      ...(internalError === undefined ? {} : { internalError }),
     };
   }
 
@@ -97,11 +105,15 @@ export function parsePlayerFrameMessage(value, nonce) {
       SAFE_ERRORS.has(value.errorCode)
         ? value.errorCode
         : undefined;
+    const stage = typeof value.diagnosticStage === "string" && ["validate-launch", "load-runtime-module", "create-audio-and-core", "load-rom-bytes", "restore-initial-saves", "run-first-frame"].includes(value.diagnosticStage) ? value.diagnosticStage : undefined;
+    const internalError = typeof value.internalError === "string" && ["core-load-failed", "rom-load-failed", "invalid-rom-payload", "wasm-runtime-failed", "sameboy-core-init-failed", "sameboy-rejected-rom", "runtime-error"].includes(value.internalError) ? value.internalError : undefined;
     return {
       type: "status",
       status: value.status,
       ...(progress === undefined ? {} : { progress }),
       ...(errorCode ? { errorCode } : {}),
+      ...(stage === undefined ? {} : { diagnosticStage: stage }),
+      ...(internalError === undefined ? {} : { internalError }),
     };
   }
 

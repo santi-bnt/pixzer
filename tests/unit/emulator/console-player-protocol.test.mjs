@@ -113,6 +113,36 @@ test("accepts only bounded, nonce-bound player diagnostics", () => {
   );
 });
 
+test("accepts only allowlisted SameBoy startup stages and sanitized internal errors", () => {
+  assert.deepEqual(
+    parsePlayerFrameMessage({
+      type: "status",
+      status: "error",
+      errorCode: "core-load-failed",
+      diagnosticStage: "create-audio-and-core",
+      internalError: "wasm-runtime-failed",
+      nonce: "n",
+    }, "n"),
+    {
+      type: "status",
+      status: "error",
+      errorCode: "core-load-failed",
+      diagnosticStage: "create-audio-and-core",
+      internalError: "wasm-runtime-failed",
+    },
+  );
+  assert.deepEqual(
+    parsePlayerFrameMessage({
+      type: "status",
+      status: "error",
+      diagnosticStage: "untrusted-detail",
+      internalError: "untrusted-detail",
+      nonce: "n",
+    }, "n"),
+    { type: "status", status: "error" },
+  );
+});
+
 test("bounds save payloads and rejects malformed message values", () => {
   assert.equal(
     parsePlayerFrameMessage(

@@ -25,6 +25,7 @@ type PlayerLaunchPanelProps = {
   progress: number;
   error: string | null;
   technicalError: string | null;
+  sameBoyDiagnostic: { lastCompletedStage: string; elapsedMs: number; failedStage?: string; internalError?: string } | null;
   notice: string | null;
   saveBusy: boolean;
   storageOk: boolean;
@@ -45,6 +46,7 @@ export function PlayerLaunchPanel({
   progress,
   error,
   technicalError,
+  sameBoyDiagnostic,
   notice,
   saveBusy,
   storageOk,
@@ -175,6 +177,12 @@ export function PlayerLaunchPanel({
           <p>Storage: authenticated Google Drive download; saves stay in this browser’s local account partition.</p>
           <p className="break-all">Source file: {fileName}</p>
           {technicalError && <p className="rounded-lg bg-surface px-2.5 py-2 font-mono text-[11px] text-text">{technicalError}</p>}
+          {sameBoyDiagnostic && <section aria-label="SameBoy startup diagnostic" className="space-y-1 rounded-lg border border-token bg-surface px-2.5 py-2" data-testid="sameboy-startup-diagnostic">
+            <p><span className="font-semibold text-text">Última etapa completada:</span> {sameBoyDiagnostic.lastCompletedStage}</p>
+            <p><span className="font-semibold text-text">Tiempo transcurrido:</span> {sameBoyDiagnostic.elapsedMs} ms</p>
+            {sameBoyDiagnostic.failedStage && <p><span className="font-semibold text-text">Etapa fallida:</span> {sameBoyDiagnostic.failedStage}</p>}
+            {sameBoyDiagnostic.internalError && <p><span className="font-semibold text-text">Error interno sanitizado:</span> <code>{sameBoyDiagnostic.internalError}</code></p>}
+          </section>}
           <p>Emulator assets must be served from the separate origin allowed by the player’s frame policy.</p>
         </div>
       </details>

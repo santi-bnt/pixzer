@@ -4,6 +4,27 @@ import os from "node:os";
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
+test("shows temporary SameBoy startup stages in Technical details", async ({ page }) => {
+  const rom = await readFile(path.resolve("artifacts/sameboy-build/game2048/source/2048.gb"));
+  await page.route("**/api/games/local-controls-fixture/download", async (route) => {
+    await route.fulfill({ status: 200, headers: { "content-type": "application/octet-stream", "content-length": String(rom.byteLength), "cache-control": "no-store" }, body: rom });
+  });
+  await page.route("http://127.0.0.1:3101/sameboy/sameboy-runtime.mjs", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    await route.continue();
+  });
+  await page.goto("/dev-test/emulator-controls?console=gb&pixzerSameBoyDiag=1");
+  await page.getByTestId("player-technical-details").locator("summary").click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  const diagnostic = page.getByTestId("sameboy-startup-diagnostic");
+  await expect(diagnostic).toBeVisible();
+  await expect.poll(() => diagnostic.textContent()).toContain("Inicialización de WebAssembly");
+  await expect(diagnostic).toContainText("Tiempo transcurrido:");
+  await expect.poll(() => page.frames().some((candidate) => /sameboy-frame\.html/.test(candidate.url())), { timeout: 20_000 }).toBe(true);
+  const frame = page.frame({ url: /sameboy-frame\.html/ });
+  await frame?.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
+});
+
 test("Game Boy direct SameBoy engine runs through the isolated pixzer frame and existing controls", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const romPath = path.resolve("artifacts/sameboy-build/game2048/source/2048.gb");

@@ -64,6 +64,7 @@ export default async function PlayerPage({
         sizeBytes={game.sizeBytes}
         coverImageId={game.coverImageId}
         engine={process.env.PIXZER_GB_ENGINE === "sameboy-direct" ? "sameboy-direct" : "emulatorjs"}
+        sameBoyDiagnosticsAllowed={process.env.VERCEL_ENV === "preview"}
       />
     </AppShell>
   );
