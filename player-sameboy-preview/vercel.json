@@ -48,6 +48,24 @@
                                         }
                                     ],
                         "source":  "/(.*)\\.mjs"
+                    },
+                    {
+                        "headers":  [
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "no-store"
+                                        }
+                                    ],
+                        "source":  "/sameboy-frame.html"
+                    },
+                    {
+                        "headers":  [
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "no-store"
+                                        }
+                                    ],
+                        "source":  "/sameboy-frame.mjs"
                     }
                 ],
     "installCommand":  "exit 0",
