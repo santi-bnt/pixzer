@@ -31,9 +31,17 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
 
   let disposed = false;
   let loaded = false;
-  let audioResumePromise = null;
+  let audioResumeAttempt = 0;
+  let activeAudioResumeStartedAt = null;
   let imageData = null;
   let nextAudioTime = 0;
+
+  audioContext?.addEventListener?.("statechange", () => {
+    if (audioContext.state !== "running" || activeAudioResumeStartedAt === null) return;
+    const startedAt = activeAudioResumeStartedAt;
+    activeAudioResumeStartedAt = null;
+    onDiagnostic?.({ operation: "audio-resume", event: "completed", durationMs: Math.max(0, Math.round(performance.now() - startedAt)) });
+  });
 
   function assertLive() {
     if (disposed) throw new Error("SameBoy runtime is disposed");
@@ -106,38 +114,48 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
     resumeAudio() {
       assertLive();
       if (!audioContext || audioContext.state === "running") return Promise.resolve(Boolean(audioContext));
-      if (audioResumePromise) return audioResumePromise;
 
+      const attempt = ++audioResumeAttempt;
       const startedAt = performance.now();
+      activeAudioResumeStartedAt = startedAt;
       onDiagnostic?.({ operation: "audio-resume", event: "started" });
       let resumeResult;
       try {
         // Invoke resume synchronously from the iframe's trusted user gesture.
         resumeResult = audioContext.resume();
       } catch {
-        onDiagnostic?.({ operation: "audio-resume", event: "failed", durationMs: Math.max(0, Math.round(performance.now() - startedAt)), internalError: "audio-resume-rejected" });
+        if (attempt === audioResumeAttempt) {
+          activeAudioResumeStartedAt = null;
+          onDiagnostic?.({ operation: "audio-resume", event: "failed", durationMs: Math.max(0, Math.round(performance.now() - startedAt)), internalError: "audio-resume-rejected" });
+        }
         return Promise.resolve(false);
       }
 
       const pendingTimer = setTimeout(() => {
-        if (audioResumePromise) onDiagnostic?.({ operation: "audio-resume", event: "pending", durationMs: Math.max(0, Math.round(performance.now() - startedAt)) });
+        if (attempt === audioResumeAttempt && audioContext.state !== "running") {
+          onDiagnostic?.({ operation: "audio-resume", event: "pending", durationMs: Math.max(0, Math.round(performance.now() - startedAt)) });
+        }
       }, 2500);
       pendingTimer?.unref?.();
-      audioResumePromise = Promise.resolve(resumeResult).then(
+      return Promise.resolve(resumeResult).then(
         () => {
           const running = audioContext.state === "running";
-          onDiagnostic?.({ operation: "audio-resume", event: running ? "completed" : "failed", durationMs: Math.max(0, Math.round(performance.now() - startedAt)), ...(!running ? { internalError: "audio-resume-rejected" } : {}) });
+          if (attempt === audioResumeAttempt && activeAudioResumeStartedAt === startedAt) {
+            activeAudioResumeStartedAt = null;
+            onDiagnostic?.({ operation: "audio-resume", event: running ? "completed" : "failed", durationMs: Math.max(0, Math.round(performance.now() - startedAt)), ...(!running ? { internalError: "audio-resume-rejected" } : {}) });
+          }
           return running;
         },
         () => {
-          onDiagnostic?.({ operation: "audio-resume", event: "failed", durationMs: Math.max(0, Math.round(performance.now() - startedAt)), internalError: "audio-resume-rejected" });
+          if (attempt === audioResumeAttempt && activeAudioResumeStartedAt === startedAt) {
+            activeAudioResumeStartedAt = null;
+            onDiagnostic?.({ operation: "audio-resume", event: "failed", durationMs: Math.max(0, Math.round(performance.now() - startedAt)), internalError: "audio-resume-rejected" });
+          }
           return false;
         },
       ).finally(() => {
         clearTimeout(pendingTimer);
-        audioResumePromise = null;
       });
-      return audioResumePromise;
     },
     runFrame() {
       assertLive();

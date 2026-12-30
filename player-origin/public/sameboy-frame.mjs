@@ -7,6 +7,7 @@ let nonce = "";
 let runtime = null;
 let audioContext = null;
 let audioResumePending = false;
+let audioResumeTimedOut = false;
 let paused = false;
 let mask = 0;
 let lastFrame = 0;
@@ -50,16 +51,17 @@ async function measureOperation(name, work) {
 }
 
 function updateAudioButton() {
-  const suspended = audioContext?.state === "suspended";
-  audioButton.hidden = !suspended;
+  const needsResume = Boolean(audioContext && audioContext.state !== "running" && audioContext.state !== "closed");
+  audioButton.hidden = !runtime || !needsResume;
   audioButton.disabled = audioResumePending;
-  audioButton.textContent = audioResumePending ? "Enabling sound…" : "Enable sound";
+  audioButton.textContent = audioResumePending ? "Enabling sound…" : audioResumeTimedOut ? "Retry sound" : "Enable sound";
+  audioButton.setAttribute("aria-label", audioButton.textContent);
 }
 
 function resumeAudioFromGesture() {
   try {
-    const result = runtime?.resumeAudio?.();
-    if (result) void result.then(updateAudioButton, updateAudioButton);
+    // Keep this call directly inside the trusted iframe gesture handler.
+    runtime?.resumeAudio?.();
   } catch {
     updateAudioButton();
   }
@@ -142,7 +144,13 @@ async function start(message) {
     // Audio setup is optional; it must never block the game runtime.
     audioContext = null;
   }
-  audioContext?.addEventListener?.("statechange", updateAudioButton);
+  audioContext?.addEventListener?.("statechange", () => {
+    if (audioContext?.state === "running") {
+      audioResumePending = false;
+      audioResumeTimedOut = false;
+    }
+    updateAudioButton();
+  });
   updateAudioButton();
   runtime = await measureOperation("sameboy-runtime", () => createSameBoyRuntime({
     createModule: () => Promise.resolve(coreModule),
@@ -150,7 +158,9 @@ async function start(message) {
     audioContext,
     onDiagnostic: ({ operation: operationName, event, durationMs, internalError }) => {
       if (operationName === "audio-resume") {
-        audioResumePending = event === "started" || event === "pending";
+        audioResumePending = event === "started";
+        audioResumeTimedOut = event === "pending";
+        if (event === "completed" || event === "failed") audioResumeTimedOut = false;
         updateAudioButton();
       }
       operation(operationName, event, {
@@ -159,7 +169,12 @@ async function start(message) {
       });
     },
   }));
-  audioButton.addEventListener("click", resumeAudioFromGesture);
+  updateAudioButton();
+  audioButton.addEventListener("click", (event) => {
+    // Pointer activation already ran on pointerdown; this keeps assistive
+    // activation working without issuing a second resume call for one tap.
+    if (event.detail === 0) resumeAudioFromGesture();
+  });
   if (diagnosticsEnabled) window.__sameBoyRuntime = runtime;
   startupStage = "load-rom-bytes";
   const romBytes = await measureOperation("rom-bytes", () => message.rom.arrayBuffer());

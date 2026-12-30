@@ -36,9 +36,15 @@ test("a pending iOS-style audio resume does not block SameBoy launch or frames",
       configurable: true,
       value: class {
         state = "suspended";
+        currentTime = 0;
+        destination = {};
+        listeners = [];
         constructor() { window.__sameBoyAudioContext = this; window.__sameBoyAudioContextCreates = (window.__sameBoyAudioContextCreates ?? 0) + 1; this.resumeCalls = 0; }
-        addEventListener() {}
+        addEventListener(type, listener) { if (type === "statechange") this.listeners.push(listener); }
         resume() { this.resumeCalls += 1; return new Promise(() => {}); }
+        setState(state) { this.state = state; for (const listener of this.listeners) listener(); }
+        createBuffer(_channels, frames, sampleRate) { return { duration: frames / sampleRate, getChannelData: () => new Float32Array(frames) }; }
+        createBufferSource() { return { connect() {}, start() {}, disconnect() {}, onended: null }; }
       },
     });
   });
@@ -47,23 +53,35 @@ test("a pending iOS-style audio resume does not block SameBoy launch or frames",
   });
   await page.goto("/dev-test/emulator-controls?console=gb&pixzerSameBoyDiag=1");
   await page.getByRole("button", { name: "Play", exact: true }).click();
+  const iframe = page.locator('iframe[src$="sameboy-frame.html"]');
+  await expect(iframe).toBeVisible();
+  expect(await iframe.getAttribute("allow")).toContain("autoplay");
+  expect(await iframe.getAttribute("sandbox")).toContain("allow-scripts allow-same-origin");
   await expect.poll(() => page.frames().some((candidate) => /sameboy-frame\.html/.test(candidate.url())), { timeout: 20_000 }).toBe(true);
   const frame = page.frame({ url: /sameboy-frame\.html/ });
   if (!frame) throw new Error("SameBoy iframe did not attach");
   await frame.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
-  const enableSound = frame.getByRole("button", { name: "Enable sound" });
-  await expect(enableSound).toBeVisible();
+  const audioButton = frame.locator("#audio-enable");
+  await expect(audioButton).toBeVisible();
   expect(await frame.evaluate(() => window.__sameBoyAudioContextCreates)).toBe(1);
-  await enableSound?.click();
+  await audioButton.click();
   await expect.poll(() => frame.evaluate(() => window.__sameBoyAudioContext?.resumeCalls)).toBe(1);
   await expect.poll(() => page.evaluate(() => window.__sameBoyAudioEvents.some((event) => event.operation === "audio-resume" && event.operationEvent === "pending")), { timeout: 6_000 }).toBe(true);
+  const retrySound = frame.getByRole("button", { name: "Retry sound" });
+  await expect(retrySound).toBeEnabled();
+  await retrySound.click();
+  await expect.poll(() => frame.evaluate(() => window.__sameBoyAudioContext?.resumeCalls)).toBe(2);
+  await expect.poll(() => page.evaluate(() => window.__sameBoyAudioEvents.filter((event) => event.operation === "audio-resume" && event.operationEvent === "pending").length), { timeout: 6_000 }).toBe(2);
+  expect(await frame.evaluate(() => window.__sameBoyAudioContextCreates)).toBe(1);
+  await frame.evaluate(() => window.__sameBoyAudioContext?.setState("running"));
+  await expect(audioButton).toBeHidden();
   await page.getByTestId("immersive-game-menu-toggle").click();
   const activeDiagnostic = page.getByTestId("sameboy-runtime-diagnostic");
   await activeDiagnostic.locator("summary").click();
   await expect(activeDiagnostic).toContainText("Inicialización del runtime WebAssembly: completed");
   await expect(activeDiagnostic).toContainText("Carga de ROM en el core SameBoy: completed");
   await expect(activeDiagnostic).toContainText("Inicio de ejecución");
-  await expect(activeDiagnostic).toContainText("Reanudación de audio: pending");
+  await expect(activeDiagnostic).toContainText("Reanudación de audio: completed");
   expect(await frame.evaluate(() => window.__sameBoyRuntime.runFrame())).toBe(true);
 });
 

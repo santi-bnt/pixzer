@@ -81,8 +81,9 @@ test("SameBoy runs while audio resume is pending and uses the core stereo sample
   assert.deepEqual(fixture.buffers, [], "suspended audio must not queue stale samples");
 
   const resume = runtime.resumeAudio();
-  assert.strictEqual(runtime.resumeAudio(), resume, "a pending resume promise must not be duplicated");
-  assert.equal(fixture.resumeCalls, 1);
+  const retry = runtime.resumeAudio();
+  assert.notStrictEqual(retry, resume, "a new user gesture must be allowed to retry a pending resume");
+  assert.equal(fixture.resumeCalls, 2);
   assert.equal(runtime.runFrame(), true, "frames keep rendering while resume remains pending");
   assert.equal(fixture.runCount, 2);
 
