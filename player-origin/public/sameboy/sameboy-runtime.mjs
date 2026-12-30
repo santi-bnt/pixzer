@@ -81,8 +81,16 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
       if (!(rom instanceof Uint8Array) || rom.byteLength < 0x150 || rom.byteLength > MAX_ROM_BYTES) {
         throw new RangeError("ROM is outside the accepted Game Boy size");
       }
-      loaded = Boolean(copyIn(rom, load));
-      if (!loaded) throw new Error("SameBoy rejected the ROM");
+      const pzLoadStartedAt = performance.now();
+      onDiagnostic?.({ operation: "sameboy-pz-load", event: "started" });
+      try {
+        loaded = Boolean(copyIn(rom, load));
+        if (!loaded) throw new Error("SameBoy rejected the ROM");
+        onDiagnostic?.({ operation: "sameboy-pz-load", event: "completed", durationMs: Math.max(0, Math.round(performance.now() - pzLoadStartedAt)) });
+      } catch (error) {
+        onDiagnostic?.({ operation: "sameboy-pz-load", event: "failed", durationMs: Math.max(0, Math.round(performance.now() - pzLoadStartedAt)), internalError: "sameboy-load-failed" });
+        throw error;
+      }
       if (audioContext?.state === "suspended") {
         const audioResumeStartedAt = performance.now();
         onDiagnostic?.({ operation: "audio-resume", event: "started" });

@@ -43,6 +43,7 @@ test("diagnoses a pending iOS-style audio resume after WASM initialization", asy
   await page.getByRole("button", { name: "Play", exact: true }).click();
   const diagnostic = page.getByTestId("sameboy-startup-diagnostic");
   await expect.poll(() => diagnostic.textContent()).toContain("Inicialización del runtime WebAssembly: completed");
+  await expect.poll(() => diagnostic.textContent()).toContain("Carga de ROM en el core SameBoy: completed");
   await expect.poll(() => diagnostic.textContent()).toContain("Reanudación de audio: started");
   await expect.poll(() => diagnostic.textContent()).toContain("Carga de ROM en SameBoy: started");
   await expect(diagnostic).not.toContainText("Reanudación de audio: completed");

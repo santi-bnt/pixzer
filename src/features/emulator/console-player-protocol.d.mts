@@ -15,7 +15,7 @@ export type PlayerFrameMessage =
       bytes?: number;
       errorCode?: string;
       stage?: string;
-      operation?: "frame-load" | "frame-ready" | "rom-transfer" | "launch-validation" | "runtime-module" | "core-script" | "wasm-runtime" | "audio-context" | "sameboy-runtime" | "rom-bytes" | "sameboy-load-rom" | "audio-resume" | "initial-battery" | "initial-state" | "first-frame";
+      operation?: "frame-load" | "frame-ready" | "rom-transfer" | "launch-validation" | "runtime-module" | "core-script" | "wasm-runtime" | "audio-context" | "sameboy-runtime" | "rom-bytes" | "sameboy-pz-load" | "sameboy-load-rom" | "audio-resume" | "initial-battery" | "initial-state" | "first-frame";
       operationEvent?: "started" | "completed" | "failed" | "pending";
       durationMs?: number;
       internalError?: string;

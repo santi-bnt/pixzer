@@ -93,7 +93,7 @@ type LaunchMessage = {
 
 type PlayerPhase = "idle" | "downloading" | "verifying" | "launching" | "loading" | "ready" | "error";
 type SameBoyStartupStage = "iframe-loaded" | "frame-ready" | "rom-sent" | "rom-received" | "wasm-initialized" | "rom-loaded" | "execution-started";
-type SameBoyOperationName = "frame-load" | "frame-ready" | "rom-transfer" | "launch-validation" | "runtime-module" | "core-script" | "wasm-runtime" | "audio-context" | "sameboy-runtime" | "rom-bytes" | "sameboy-load-rom" | "audio-resume" | "initial-battery" | "initial-state" | "first-frame";
+type SameBoyOperationName = "frame-load" | "frame-ready" | "rom-transfer" | "launch-validation" | "runtime-module" | "core-script" | "wasm-runtime" | "audio-context" | "sameboy-runtime" | "rom-bytes" | "sameboy-pz-load" | "sameboy-load-rom" | "audio-resume" | "initial-battery" | "initial-state" | "first-frame";
 type SameBoyOperationEvent = "started" | "completed" | "failed" | "pending";
 type SameBoyOperationRecord = { operation: SameBoyOperationName; event: SameBoyOperationEvent; elapsedMs: number; durationMs?: number; internalError?: string };
 type SameBoyStartupDiagnostic = {
@@ -132,6 +132,7 @@ const SAMEBOY_OPERATION_LABELS: Record<SameBoyOperationName, string> = {
   "audio-context": "Creación de AudioContext",
   "sameboy-runtime": "Creación del runtime SameBoy",
   "rom-bytes": "Lectura de bytes de ROM",
+  "sameboy-pz-load": "Carga de ROM en el core SameBoy",
   "sameboy-load-rom": "Carga de ROM en SameBoy",
   "audio-resume": "Reanudación de audio",
   "initial-battery": "Restauración de batería inicial",
