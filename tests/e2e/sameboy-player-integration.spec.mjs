@@ -25,14 +25,20 @@ test("shows temporary SameBoy startup stages in Technical details", async ({ pag
   await frame?.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
 });
 
-test("diagnoses a pending iOS-style audio resume after WASM initialization", async ({ page }) => {
+test("a pending iOS-style audio resume does not block SameBoy launch or frames", async ({ page }) => {
   const rom = await readFile(path.resolve("artifacts/sameboy-build/game2048/source/2048.gb"));
   await page.addInitScript(() => {
+    window.__sameBoyAudioEvents = [];
+    window.addEventListener("message", (event) => {
+      if (event.data?.type === "diagnostic" && event.data?.code === "operation") window.__sameBoyAudioEvents.push(event.data);
+    });
     Object.defineProperty(window, "AudioContext", {
       configurable: true,
       value: class {
         state = "suspended";
-        resume() { return new Promise(() => {}); }
+        constructor() { window.__sameBoyAudioContext = this; window.__sameBoyAudioContextCreates = (window.__sameBoyAudioContextCreates ?? 0) + 1; this.resumeCalls = 0; }
+        addEventListener() {}
+        resume() { this.resumeCalls += 1; return new Promise(() => {}); }
       },
     });
   });
@@ -41,13 +47,24 @@ test("diagnoses a pending iOS-style audio resume after WASM initialization", asy
   });
   await page.goto("/dev-test/emulator-controls?console=gb&pixzerSameBoyDiag=1");
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  const diagnostic = page.getByTestId("sameboy-startup-diagnostic");
-  await expect.poll(() => diagnostic.textContent()).toContain("Inicialización del runtime WebAssembly: completed");
-  await expect.poll(() => diagnostic.textContent()).toContain("Carga de ROM en el core SameBoy: completed");
-  await expect.poll(() => diagnostic.textContent()).toContain("Reanudación de audio: started");
-  await expect.poll(() => diagnostic.textContent()).toContain("Carga de ROM en SameBoy: started");
-  await expect(diagnostic).not.toContainText("Reanudación de audio: completed");
-  await expect(diagnostic).not.toContainText("Ejecución del primer frame: started");
+  await expect.poll(() => page.frames().some((candidate) => /sameboy-frame\.html/.test(candidate.url())), { timeout: 20_000 }).toBe(true);
+  const frame = page.frame({ url: /sameboy-frame\.html/ });
+  if (!frame) throw new Error("SameBoy iframe did not attach");
+  await frame.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
+  const enableSound = frame.getByRole("button", { name: "Enable sound" });
+  await expect(enableSound).toBeVisible();
+  expect(await frame.evaluate(() => window.__sameBoyAudioContextCreates)).toBe(1);
+  await enableSound?.click();
+  await expect.poll(() => frame.evaluate(() => window.__sameBoyAudioContext?.resumeCalls)).toBe(1);
+  await expect.poll(() => page.evaluate(() => window.__sameBoyAudioEvents.some((event) => event.operation === "audio-resume" && event.operationEvent === "pending")), { timeout: 6_000 }).toBe(true);
+  await page.getByTestId("immersive-game-menu-toggle").click();
+  const activeDiagnostic = page.getByTestId("sameboy-runtime-diagnostic");
+  await activeDiagnostic.locator("summary").click();
+  await expect(activeDiagnostic).toContainText("Inicialización del runtime WebAssembly: completed");
+  await expect(activeDiagnostic).toContainText("Carga de ROM en el core SameBoy: completed");
+  await expect(activeDiagnostic).toContainText("Inicio de ejecución");
+  await expect(activeDiagnostic).toContainText("Reanudación de audio: pending");
+  expect(await frame.evaluate(() => window.__sameBoyRuntime.runFrame())).toBe(true);
 });
 
 test("keeps the mobile emulator error panel scrollable and copyable in portrait and landscape", async ({ page }) => {

@@ -4,19 +4,20 @@ import path from "node:path";
 
 const root = path.resolve("public");
 const expected = new Map([
-  ["sameboy-frame.css", [473, "67F39808DB8EBF08C6A8DB4D25B60E484F3FCACF5DC4BEC339478101A32C6E91"]],
-  ["sameboy-frame.html", [566, "E027196D8A021AA144D0799D26A7E7838F3EEE817EF5AA35A5D71D535F49A3B8"]],
-  ["sameboy-frame.mjs", [9401, "07D72F14F9C7B0281DFB2E058F16C18AAE8284D80C2034942C78B38BAE7FF79E"]],
+  ["sameboy-frame.css", [898, "AAFCFDFF4D9179D93E5889EFCBA1FB0CD98E157F5075D6BA2F796D78CF4A3BF2"]],
+  ["sameboy-frame.html", [665, "C37591897003D7FCF878C94A366C3F0B8A3632DC2EF29C50B5267E1F16F89740"]],
+  ["sameboy-frame.mjs", [10356, "1301631A284E1BB3152B9A08F1F8D3FCEA77A3D26C38BC316722229BA4FA904F"]],
   ["licenses/Emscripten-LICENSE.txt", [5091, "2FD38DC06E484CDD7A3F1E2F6577F5D53062052A2FD85131B56B89FBD673731C"]],
   ["licenses/libretro-API-MIT.txt", [1067, "76232B428BF62BE79E63AAD10115DA3628B04E689F49E4FDE81FCF748D414F65"]],
   ["licenses/SameBoy-MIT.txt", [1490, "31605270C082B208BFE4E5AACDB4AE1179A9CE861D96F685ECF4606B0ADE83B6"]],
-  ["sameboy/sameboy-runtime.mjs", [8049, "467A8A0B9D99C029532E3EA6824F7D0E576E9B81B8C82419D57604F41B949E23"]],
+  ["sameboy/sameboy-runtime.mjs", [9332, "1F9089FA6BBB5DF886581EDE15C23E974B7C81F386B8C26ED04B51753B6C7881"]],
   ["sameboy/sameboy.js", [63877, "E5A681836379E38277D341B882DEE36E4B00001E388EC9EFA8246D067695DDC3"]],
   ["sameboy/sameboy.wasm", [233990, "C596516078D861D64A7004A2BD8A0CABD94C724F74D4BFBD767914DDE4A6930B"]],
 ]);
 for (const [relative, [size, sha256]] of expected) {
   const bytes = await readFile(path.join(root, relative));
-  if (bytes.byteLength !== size || createHash("sha256").update(bytes).digest("hex").toUpperCase() !== sha256) throw new Error(`Integrity check failed: ${relative}`);
+  const actualSha256 = createHash("sha256").update(bytes).digest("hex").toUpperCase();
+  if (bytes.byteLength !== size || actualSha256 !== sha256) throw new Error(`Integrity check failed: ${relative} (${bytes.byteLength}/${size} bytes, ${actualSha256}/${sha256})`);
 }
 for (const relative of ["sameboy-frame.html", "sameboy-frame.mjs", "sameboy-frame.css", "sameboy/sameboy-runtime.mjs", "licenses/SameBoy-MIT.txt", "licenses/libretro-API-MIT.txt", "licenses/Emscripten-LICENSE.txt"]) {
   const details = await stat(path.join(root, relative));

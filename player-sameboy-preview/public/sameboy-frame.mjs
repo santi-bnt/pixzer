@@ -1,9 +1,12 @@
 const statusNode = document.querySelector("#status");
 const canvas = document.querySelector("#screen");
+const audioButton = document.querySelector("#audio-enable");
 const parentOrigin = document.referrer ? new URL(document.referrer).origin : "";
 const validNonce = (value) => typeof value === "string" && /^[a-f0-9-]{36}$/i.test(value);
 let nonce = "";
 let runtime = null;
+let audioContext = null;
+let audioResumePending = false;
 let paused = false;
 let mask = 0;
 let lastFrame = 0;
@@ -46,8 +49,20 @@ async function measureOperation(name, work) {
   }
 }
 
-function resumeAudio() {
-  void runtime?.resumeAudio?.();
+function updateAudioButton() {
+  const suspended = audioContext?.state === "suspended";
+  audioButton.hidden = !suspended;
+  audioButton.disabled = audioResumePending;
+  audioButton.textContent = audioResumePending ? "Enabling sound…" : "Enable sound";
+}
+
+function resumeAudioFromGesture() {
+  try {
+    const result = runtime?.resumeAudio?.();
+    if (result) void result.then(updateAudioButton, updateAudioButton);
+  } catch {
+    updateAudioButton();
+  }
 }
 
 function reportError(code, internalError) {
@@ -118,19 +133,33 @@ async function start(message) {
     createCoreModule(),
   ]);
   startupStage = "create-audio-and-core";
-  const audioContext = await measureOperation("audio-context", () => {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    return Audio ? new Audio() : null;
-  });
+  try {
+    audioContext = await measureOperation("audio-context", () => {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      return Audio ? new Audio() : null;
+    });
+  } catch {
+    // Audio setup is optional; it must never block the game runtime.
+    audioContext = null;
+  }
+  audioContext?.addEventListener?.("statechange", updateAudioButton);
+  updateAudioButton();
   runtime = await measureOperation("sameboy-runtime", () => createSameBoyRuntime({
     createModule: () => Promise.resolve(coreModule),
     canvas,
     audioContext,
-    onDiagnostic: ({ operation: operationName, event, durationMs, internalError }) => operation(operationName, event, {
-      ...(durationMs === undefined ? {} : { durationMs }),
-      ...(internalError === undefined ? {} : { internalError }),
-    }),
+    onDiagnostic: ({ operation: operationName, event, durationMs, internalError }) => {
+      if (operationName === "audio-resume") {
+        audioResumePending = event === "started" || event === "pending";
+        updateAudioButton();
+      }
+      operation(operationName, event, {
+        ...(durationMs === undefined ? {} : { durationMs }),
+        ...(internalError === undefined ? {} : { internalError }),
+      });
+    },
   }));
+  audioButton.addEventListener("click", resumeAudioFromGesture);
   if (diagnosticsEnabled) window.__sameBoyRuntime = runtime;
   startupStage = "load-rom-bytes";
   const romBytes = await measureOperation("rom-bytes", () => message.rom.arrayBuffer());
@@ -156,7 +185,7 @@ async function start(message) {
 
 document.addEventListener("keydown", (event) => {
   if (!nonce || event.metaKey || event.ctrlKey || event.altKey) return;
-  resumeAudio();
+  resumeAudioFromGesture();
   event.preventDefault();
   event.stopImmediatePropagation();
   send("key-input", { code: event.code, pressed: true });
@@ -186,7 +215,6 @@ window.addEventListener("message", (event) => {
   }
   if (!nonce || message.nonce !== nonce) return;
   if (message.type === "pixzer-input" && Number.isInteger(message.inputIndex) && message.inputIndex >= 0 && message.inputIndex < 16 && Number.isInteger(message.inputValue)) {
-    if (message.inputValue) resumeAudio();
     const bit = 1 << message.inputIndex;
     if (message.inputValue) mask |= bit;
     else mask &= ~bit;
@@ -213,5 +241,5 @@ window.addEventListener("pagehide", () => {
   runtime?.dispose();
   runtime = null;
 });
-window.addEventListener("pointerdown", resumeAudio, { passive: true });
+window.addEventListener("pointerdown", resumeAudioFromGesture, { passive: true });
 if (parentOrigin) window.parent.postMessage({ type: "frame-ready" }, parentOrigin);

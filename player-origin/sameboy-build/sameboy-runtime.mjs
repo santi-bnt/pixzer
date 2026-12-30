@@ -31,6 +31,7 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
 
   let disposed = false;
   let loaded = false;
+  let audioResumePromise = null;
   let imageData = null;
   let nextAudioTime = 0;
 
@@ -58,7 +59,9 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
     if (!frames) return;
     const pointer = audioCore();
     const stereo = new Int16Array(coreModule.HEAP16.buffer, pointer, frames * 2);
-    const buffer = audioContext.createBuffer(2, frames, 32768);
+    const sampleRate = audioRateCore();
+    if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000) return;
+    const buffer = audioContext.createBuffer(2, frames, sampleRate);
     const left = buffer.getChannelData(0);
     const right = buffer.getChannelData(1);
     for (let i = 0; i < frames; i += 1) {
@@ -91,14 +94,6 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
         onDiagnostic?.({ operation: "sameboy-pz-load", event: "failed", durationMs: Math.max(0, Math.round(performance.now() - pzLoadStartedAt)), internalError: "sameboy-load-failed" });
         throw error;
       }
-      if (audioContext?.state === "suspended") {
-        const audioResumeStartedAt = performance.now();
-        onDiagnostic?.({ operation: "audio-resume", event: "started" });
-        await audioContext.resume().then(
-          () => onDiagnostic?.({ operation: "audio-resume", event: "completed", durationMs: Math.max(0, Math.round(performance.now() - audioResumeStartedAt)) }),
-          () => onDiagnostic?.({ operation: "audio-resume", event: "failed", durationMs: Math.max(0, Math.round(performance.now() - audioResumeStartedAt)), internalError: "audio-resume-rejected" }),
-        );
-      }
       this.runFrame();
     },
     setButtons(mask) {
@@ -108,7 +103,42 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
     },
     getAudioStats() { return { frames: audioFramesCore(), sampleRate: audioRateCore() }; },
     getPolledButtons() { return polledButtonsCore(); },
-    resumeAudio() { return audioContext?.resume(); },
+    resumeAudio() {
+      assertLive();
+      if (!audioContext || audioContext.state === "running") return Promise.resolve(Boolean(audioContext));
+      if (audioResumePromise) return audioResumePromise;
+
+      const startedAt = performance.now();
+      onDiagnostic?.({ operation: "audio-resume", event: "started" });
+      let resumeResult;
+      try {
+        // Invoke resume synchronously from the iframe's trusted user gesture.
+        resumeResult = audioContext.resume();
+      } catch {
+        onDiagnostic?.({ operation: "audio-resume", event: "failed", durationMs: Math.max(0, Math.round(performance.now() - startedAt)), internalError: "audio-resume-rejected" });
+        return Promise.resolve(false);
+      }
+
+      const pendingTimer = setTimeout(() => {
+        if (audioResumePromise) onDiagnostic?.({ operation: "audio-resume", event: "pending", durationMs: Math.max(0, Math.round(performance.now() - startedAt)) });
+      }, 2500);
+      pendingTimer?.unref?.();
+      audioResumePromise = Promise.resolve(resumeResult).then(
+        () => {
+          const running = audioContext.state === "running";
+          onDiagnostic?.({ operation: "audio-resume", event: running ? "completed" : "failed", durationMs: Math.max(0, Math.round(performance.now() - startedAt)), ...(!running ? { internalError: "audio-resume-rejected" } : {}) });
+          return running;
+        },
+        () => {
+          onDiagnostic?.({ operation: "audio-resume", event: "failed", durationMs: Math.max(0, Math.round(performance.now() - startedAt)), internalError: "audio-resume-rejected" });
+          return false;
+        },
+      ).finally(() => {
+        clearTimeout(pendingTimer);
+        audioResumePromise = null;
+      });
+      return audioResumePromise;
+    },
     runFrame() {
       assertLive();
       if (!loaded) return false;

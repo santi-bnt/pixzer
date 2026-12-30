@@ -1515,6 +1515,18 @@ export function ConsolePlayer({
                   <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => void toggleFullscreen()} type="button">{isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}</button>
                   {gbVisualMode === "solo" && <button aria-pressed={soloTouchControlsOpen} className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => setSoloTouchControlsOpen((open) => !open)} type="button">{soloTouchControlsOpen ? "Ocultar controles táctiles" : "Mostrar controles táctiles"}</button>}
                 </div>
+                {sameBoyDiagnosticsEnabled && sameBoyDiagnostic && <details className="mt-4 rounded-xl border border-token px-3" data-testid="sameboy-runtime-diagnostic">
+                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Technical details</summary>
+                  <div className="select-text space-y-1 border-t border-token py-2 font-mono text-[11px] leading-4">
+                    <p>Last completed stage: {sameBoyDiagnostic.lastCompletedStage ? SAMEBOY_STAGE_LABELS[sameBoyDiagnostic.lastCompletedStage] : "None"}</p>
+                    <p>Elapsed: {sameBoyDiagnostic.elapsedMs} ms</p>
+                    {sameBoyDiagnostic.failedStage && <p>Failed stage: {sameBoyDiagnostic.failedStage}</p>}
+                    {sameBoyDiagnostic.internalError && <p>Sanitized error: {sameBoyDiagnostic.internalError}</p>}
+                    {sameBoyDiagnostic.events.map((event, index) => <p className="break-words" key={`${event.operation}-${event.event}-${index}`}>
+                      {SAMEBOY_OPERATION_LABELS[event.operation]}: {event.event} at {event.elapsedMs} ms{event.durationMs === undefined ? "" : ` (${event.durationMs} ms)`}{event.internalError ? `; ${event.internalError}` : ""}
+                    </p>)}
+                  </div>
+                </details>}
                 <div className="mt-4 grid gap-3 rounded-2xl border border-token p-3 sm:grid-cols-2">
                   <label className="grid gap-1 text-xs font-medium">Skin<select aria-label="Game Boy skin" className="min-h-10 rounded-lg border border-token bg-surface px-2 text-sm" onChange={(event) => { const mode = event.currentTarget.value; if (mode === "modern" || mode === "classic" || mode === "transparent" || mode === "solo") { setDisplayMode(mode); setSoloMenuOpen(false); } }} value={gbVisualMode}><option value="modern">Moderno</option><option value="classic">Clásico</option><option value="transparent">Transparente</option><option value="solo">Solo juego</option></select></label>
                   <label className="grid gap-1 text-xs font-medium">Color<select aria-label="Console shell color" className="min-h-10 rounded-lg border border-token bg-surface px-2 text-sm" data-testid="console-shell-color" onChange={(event) => setShellColor(event.currentTarget.value)} value={shellColor}>{shellColors.map((color) => <option key={color.id} value={color.id}>{color.label}</option>)}</select></label>
