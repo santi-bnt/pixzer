@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import { ConsoleHardware } from "@/features/emulator/console-hardware";
 import { PlayerLaunchPanel } from "@/features/emulator/player-launch-panel";
 import { ControlSettingsDialog } from "@/features/emulator/control-settings-dialog";
@@ -86,6 +87,7 @@ type LaunchMessage = {
   controlScheme: string;
   title: string;
   rom: Blob;
+  soundEnabled?: boolean;
   diagnosticsEnabled?: boolean;
   initialState?: Blob;
   initialBattery?: Blob;
@@ -136,6 +138,7 @@ type SameBoyHtmlAudioComparison = { main: SameBoyHtmlAudioResult | null; iframe:
 type AudioSessionSnapshot = { available: boolean; type: string; state: string };
 const SAMEBOY_AUDIO_COMPARISON_KEY = "pixzer-sameboy-audio-ab-v1";
 const SAMEBOY_HTML_AUDIO_KEY = "pixzer-sameboy-html-audio-ab-v1";
+const HAPTIC_FEEDBACK_KEY = "pixzer-haptic-feedback-v1";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -361,6 +364,11 @@ function readControlPreference(key: string): string {
   try { return window.localStorage.getItem(key) ?? ""; } catch { return ""; }
 }
 
+function readBooleanPreference(key: string, fallback: boolean): boolean {
+  const value = readControlPreference(key);
+  return value === "true" ? true : value === "false" ? false : fallback;
+}
+
 function bytesForMessage(value: Uint8Array | ArrayBuffer): Uint8Array {
   return value instanceof Uint8Array
     ? value.slice()
@@ -408,10 +416,13 @@ export function ConsolePlayer({
   engine = "emulatorjs",
   sameBoyDiagnosticsAllowed = false,
 }: Props) {
+  const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
   const developmentCommitCountRef = useRef(0);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const mainAudioContextRef = useRef<AudioContext | null>(null);
+  const returningToLibraryRef = useRef(false);
+  const returnToLibraryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameHandshakeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sameBoyDiagnosticStartedAtRef = useRef<number | null>(null);
   const sameBoyPendingOperationsRef = useRef(new Set<SameBoyOperationName>());
@@ -445,6 +456,15 @@ export function ConsolePlayer({
   const [sameBoyAudioComparison, setSameBoyAudioComparison] = useState<SameBoyAudioComparison>(readSameBoyAudioComparison);
   const [sameBoyHtmlAudioComparison, setSameBoyHtmlAudioComparison] = useState<SameBoyHtmlAudioComparison>(readSameBoyHtmlAudioComparison);
   const [sameBoyMainAudioTestPending, setSameBoyMainAudioTestPending] = useState(false);
+  const soundPreferenceKey = `pixzer:sound-enabled:${userId}:${consoleId}`;
+  const [gameSoundEnabled, setGameSoundEnabled] = useState(() => readBooleanPreference(soundPreferenceKey, true));
+  const [hapticFeedbackEnabled, setHapticFeedbackEnabled] = useState(() => readBooleanPreference(HAPTIC_FEEDBACK_KEY, true));
+  const hapticFeedbackEnabledRef = useRef(hapticFeedbackEnabled);
+  hapticFeedbackEnabledRef.current = hapticFeedbackEnabled;
+  const hapticActiveSourcesRef = useRef(new Set<string>());
+  const [hapticFeedbackAvailable, setHapticFeedbackAvailable] = useState(() => {
+    try { return typeof navigator !== "undefined" && typeof Reflect.get(navigator, "vibrate") === "function"; } catch { return false; }
+  });
   const [notice, setNotice] = useState<string | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
   const [storageOk, setStorageOk] = useState(true);
@@ -459,17 +479,17 @@ export function ConsolePlayer({
   const [keyCaptureAction, setKeyCaptureAction] = useState<string | null>(null);
   const [keyConflict, setKeyConflict] = useState<string | null>(null);
   const [touchPrimaryPointer, setTouchPrimaryPointer] = useState(false);
-  useEffect(() => {
-    if (!directSameBoy) return;
-    const requested = new URLSearchParams(window.location.search).get("pixzerSameBoyDiag") === "1";
-    if (requested && (process.env.NODE_ENV === "development" || sameBoyDiagnosticsAllowed)) {
-      setSameBoyDiagnosticsEnabled(true);
-    }
-  }, [directSameBoy, sameBoyDiagnosticsAllowed]);
   useEffect(() => () => {
     const context = mainAudioContextRef.current;
     if (context && context.state !== "closed") void context.close().catch(() => {});
   }, []);
+  useEffect(() => {
+    if (!directSameBoy) return;
+    const requested = new URLSearchParams(window.location.search).get("pixzerSameBoyDiag") === "1";
+    // The opt-in query is intentionally read after hydration so server HTML stays identical.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (requested && (process.env.NODE_ENV === "development" || sameBoyDiagnosticsAllowed)) setSameBoyDiagnosticsEnabled(true);
+  }, [directSameBoy, sameBoyDiagnosticsAllowed]);
   const beginSameBoyDiagnostic = useCallback(() => {
     if (!sameBoyDiagnosticsEnabled) return;
     sameBoyDiagnosticStartedAtRef.current = performance.now();
@@ -802,7 +822,24 @@ export function ConsolePlayer({
   const updateInputSource = useCallback((source: string, actions: readonly string[]) => {
     const router = inputRouterRef.current;
     const transitions = router.setSourceActions(source, actions);
+    if (actions.length === 0) hapticActiveSourcesRef.current.delete(source);
     if (transitions.length === 0) return;
+    const virtualInput = source.startsWith("pointer:") || source.startsWith("touch:dpad:") || source.startsWith("assistive:");
+    const newlyPressed = virtualInput && transitions.some((transition) => transition.pressed) && !hapticActiveSourcesRef.current.has(source);
+    if (virtualInput && transitions.some((transition) => transition.pressed)) hapticActiveSourcesRef.current.add(source);
+    if (newlyPressed && hapticFeedbackEnabledRef.current) {
+      try {
+        const vibrate = Reflect.get(navigator, "vibrate");
+        if (typeof vibrate === "function") {
+          const accepted = Reflect.apply(vibrate, navigator, [12]);
+          setHapticFeedbackAvailable(accepted === true);
+        } else {
+          setHapticFeedbackAvailable(false);
+        }
+      } catch {
+        setHapticFeedbackAvailable(false);
+      }
+    }
     for (const transition of transitions) sendCoreAction(transition.action, transition.pressed);
     setVisualPressedActions(router.pressedActions());
   }, [sendCoreAction]);
@@ -810,6 +847,7 @@ export function ConsolePlayer({
   const releaseAllInputs = useCallback(() => {
     const transitions = inputRouterRef.current.clear();
     activeGamepadSourcesRef.current.clear();
+    hapticActiveSourcesRef.current.clear();
     if (transitions.length === 0) return;
     for (const transition of transitions) sendCoreAction(transition.action, false);
     setVisualPressedActions(inputRouterRef.current.pressedActions());
@@ -1355,6 +1393,16 @@ export function ConsolePlayer({
           })
           .catch((caught: unknown) => setNotice(storedError(caught)));
       } else if (message.type === "frame-exit") {
+        if (returningToLibraryRef.current) {
+          returningToLibraryRef.current = false;
+          if (returnToLibraryTimeoutRef.current !== null) {
+            clearTimeout(returnToLibraryTimeoutRef.current);
+            returnToLibraryTimeoutRef.current = null;
+          }
+          const saveQueue = saveQueueRef.current;
+          void saveQueue.then(() => router.push("/library"), () => router.push("/library"));
+          return;
+        }
         transitionPhase("idle", "iframe-exited");
         setNotice("Player closed. Local saves remain on this device.");
       }
@@ -1367,11 +1415,12 @@ export function ConsolePlayer({
         frameHandshakeTimeoutRef.current = null;
       }
     };
-  }, [failSameBoyDiagnostic, handleKey, loadLocalSave, playerOrigin, postToFrame, recordDiagnostic, recordSameBoyAudioMeasurement, recordSameBoyHtmlAudioResult, recordSameBoyOperation, recordSameBoyStage, saveLocal, transitionPhase]);
+  }, [failSameBoyDiagnostic, handleKey, loadLocalSave, playerOrigin, postToFrame, recordDiagnostic, recordSameBoyAudioMeasurement, recordSameBoyHtmlAudioResult, recordSameBoyOperation, recordSameBoyStage, router, saveLocal, transitionPhase]);
 
   useEffect(
     () => () => {
       abortRef.current?.abort();
+      if (returnToLibraryTimeoutRef.current !== null) clearTimeout(returnToLibraryTimeoutRef.current);
       repository.close();
     },
     [repository],
@@ -1534,6 +1583,7 @@ export function ConsolePlayer({
         controlScheme,
         title,
         rom,
+        ...(directSameBoy ? { soundEnabled: gameSoundEnabled } : {}),
         ...(sameBoyDiagnosticsEnabled ? { diagnosticsEnabled: true } : {}),
         ...(initialState ? { initialState } : {}),
         ...(initialBattery ? { initialBattery } : {}),
@@ -1599,6 +1649,42 @@ export function ConsolePlayer({
         `No emulator status message was received from ${playerOrigin} within ${startupTimeoutMs / 1000} seconds. Check that the player origin is reachable and permits this Preview in its frame policy.`,
       );
     }, startupTimeoutMs);
+  }
+
+  function updateGameSound(enabled: boolean) {
+    setGameSoundEnabled(enabled);
+    try { window.localStorage.setItem(soundPreferenceKey, String(enabled)); } catch { setNotice("Sound setting could not be saved on this device."); }
+    if (directSameBoy) postToFrame({ type: "pixzer-command", command: "sound", enabled });
+  }
+
+  function updateHapticFeedback(enabled: boolean) {
+    hapticFeedbackEnabledRef.current = enabled;
+    setHapticFeedbackEnabled(enabled);
+    try { window.localStorage.setItem(HAPTIC_FEEDBACK_KEY, String(enabled)); } catch { setNotice("Haptic setting could not be saved on this device."); }
+  }
+
+  function navigateToLibraryAfterSaves() {
+    const saveQueue = saveQueueRef.current;
+    void saveQueue.then(() => router.push("/library"), () => router.push("/library"));
+  }
+
+  function returnToLibrary() {
+    setSoloMenuOpen(false);
+    if (!directSameBoy || phase !== "ready" || !frameRef.current?.contentWindow) {
+      stopGame();
+      navigateToLibraryAfterSaves();
+      return;
+    }
+    returningToLibraryRef.current = true;
+    setNotice("Saving local game state before returning to the library…");
+    postToFrame({ type: "pixzer-command", command: "shutdown" });
+    returnToLibraryTimeoutRef.current = setTimeout(() => {
+      returnToLibraryTimeoutRef.current = null;
+      if (!returningToLibraryRef.current) return;
+      returningToLibraryRef.current = false;
+      frameRef.current?.remove();
+      navigateToLibraryAfterSaves();
+    }, 1_500);
   }
 
   function stopGame() {
@@ -1871,11 +1957,16 @@ export function ConsolePlayer({
             {soloMenuOpen && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-5" data-testid="immersive-game-menu" onClick={() => setSoloMenuOpen(false)}>
               <section aria-label="Game menu" aria-modal="true" className="max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-token bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-text shadow-2xl sm:rounded-3xl sm:p-6" onClick={(event) => event.stopPropagation()} role="dialog">
                 <div className="mb-4 flex items-start justify-between gap-3"><div><p className="text-[10px] font-semibold uppercase tracking-[.16em] text-accent">pixzer · Game Boy</p><h2 className="mt-1 text-lg font-semibold">{title}</h2></div><button aria-label="Close game menu" className="grid size-10 shrink-0 place-items-center rounded-full border border-token" onClick={() => setSoloMenuOpen(false)} type="button">×</button></div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  <button className="min-h-11 rounded-xl bg-accent px-3 text-sm font-semibold text-[var(--accent-contrast)]" onClick={() => { sendCommand("resume"); pausedRef.current = false; setPaused(false); setSoloMenuOpen(false); }} type="button">Continuar</button>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button className="min-h-11 rounded-xl bg-accent px-3 text-sm font-semibold text-[var(--accent-contrast)]" onClick={() => { sendCommand("resume"); pausedRef.current = false; setPaused(false); setSoloMenuOpen(false); }} type="button">Resume game</button>
+                  {directSameBoy && <button aria-pressed={gameSoundEnabled} className="min-h-11 rounded-xl border border-token px-3 text-left text-sm" onClick={() => updateGameSound(!gameSoundEnabled)} type="button">Sound: {gameSoundEnabled ? "On" : "Off"}</button>}
+                  <button aria-label={hapticFeedbackAvailable ? `Haptic feedback: ${hapticFeedbackEnabled ? "On" : "Off"}` : "Haptic feedback unavailable on this device"} aria-pressed={hapticFeedbackAvailable ? hapticFeedbackEnabled : undefined} className="min-h-11 rounded-xl border border-token px-3 text-left text-sm disabled:cursor-not-allowed disabled:opacity-60" disabled={!hapticFeedbackAvailable} onClick={() => updateHapticFeedback(!hapticFeedbackEnabled)} type="button">Haptic feedback: {hapticFeedbackAvailable ? (hapticFeedbackEnabled ? "On" : "Off") : "Unavailable"}</button>
+                  <button className="min-h-11 rounded-xl border border-token px-3 text-left text-sm" onClick={() => { if (window.confirm("¿Reiniciar esta partida?")) { sendCommand("restart"); setSoloMenuOpen(false); } }} type="button">Restart game</button>
+                  <button className="min-h-11 rounded-xl border border-token px-3 text-left text-sm" onClick={returnToLibrary} type="button">Return to library</button>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2 border-t border-token pt-3 sm:grid-cols-3">
                   <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => sendCommand("save")} type="button">Guardar partida</button>
                   <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => sendCommand("load")} type="button">Cargar partida</button>
-                  <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => { if (window.confirm("¿Reiniciar esta partida?")) { sendCommand("restart"); setSoloMenuOpen(false); } }} type="button">Reiniciar</button>
                   <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => { openControlSettings(); setSoloMenuOpen(false); }} type="button">Configurar controles</button>
                   <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => void toggleFullscreen()} type="button">{isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}</button>
                   {gbVisualMode === "solo" && <button aria-pressed={soloTouchControlsOpen} className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => setSoloTouchControlsOpen((open) => !open)} type="button">{soloTouchControlsOpen ? "Ocultar controles táctiles" : "Mostrar controles táctiles"}</button>}

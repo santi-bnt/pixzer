@@ -409,3 +409,69 @@ test("direct SameBoy engine starts the pinned licensed GBC fixture in the integr
   expect(after).not.toBe(before);
   expect(errors).toEqual([]);
 });
+
+test("Game Boy menu persists sound and haptics and haptics fire once per virtual hold", async ({ page }) => {
+  const rom = await readFile(path.resolve("artifacts/sameboy-build/game2048/source/2048.gb"));
+  await page.addInitScript(() => {
+    window.__pixzerVibrations = [];
+    Object.defineProperty(navigator, "vibrate", {
+      configurable: true,
+      value: (duration) => { window.__pixzerVibrations.push(duration); return true; },
+    });
+  });
+  await page.route("**/api/games/local-controls-fixture/download", async (route) => {
+    await route.fulfill({ status: 200, headers: { "content-type": "application/octet-stream", "content-length": String(rom.byteLength), "cache-control": "no-store" }, body: rom });
+  });
+  await page.goto("/dev-test/emulator-controls?console=gb");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  const frame = page.frameLocator('iframe[src$="sameboy-frame.html"]');
+  await expect(frame.locator("#status")).toBeHidden({ timeout: 30_000 });
+
+  await page.getByRole("button", { name: "Open game menu" }).click();
+  const menu = page.getByRole("dialog");
+  for (const label of ["Resume game", "Sound: On", "Haptic feedback: On", "Restart game", "Return to library"]) {
+    await expect(menu.getByRole("button", { name: label, exact: true })).toBeVisible();
+  }
+  await menu.getByRole("button", { name: "Sound: On" }).click();
+  await expect(menu.getByRole("button", { name: "Sound: Off" })).toBeVisible();
+  await menu.getByRole("button", { name: "Haptic feedback: On" }).click();
+  await expect(menu.getByRole("button", { name: "Haptic feedback: Off" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("pixzer-haptic-feedback-v1"))).toBe("false");
+  await menu.getByRole("button", { name: "Haptic feedback: Off" }).click();
+  await menu.getByRole("button", { name: "Close game menu" }).click();
+
+  const aButton = page.locator('button[data-control-action="a"]');
+  await aButton.hover();
+  await page.mouse.down();
+  await expect.poll(() => page.evaluate(() => window.__pixzerVibrations.length)).toBe(1);
+  await page.waitForTimeout(180);
+  expect(await page.evaluate(() => window.__pixzerVibrations)).toEqual([12]);
+  await page.mouse.up();
+  await aButton.hover();
+  await page.mouse.down();
+  await expect.poll(() => page.evaluate(() => window.__pixzerVibrations.length)).toBe(2);
+  await page.mouse.up();
+});
+
+test("Return to library saves final state and disposes the isolated SameBoy runtime", async ({ page }) => {
+  const rom = await readFile(path.resolve("artifacts/sameboy-build/game2048/source/2048.gb"));
+  await page.addInitScript(() => {
+    window.__sameBoyShutdownMessages = [];
+    addEventListener("message", (event) => {
+      if (["save-state", "save-battery", "frame-exit"].includes(event.data?.type)) window.__sameBoyShutdownMessages.push(event.data.type);
+    });
+  });
+  await page.route("**/api/games/local-controls-fixture/download", async (route) => {
+    await route.fulfill({ status: 200, headers: { "content-type": "application/octet-stream", "content-length": String(rom.byteLength), "cache-control": "no-store" }, body: rom });
+  });
+  await page.goto("/dev-test/emulator-controls?console=gb&pixzerSameBoyDiag=1");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => page.frames().some((candidate) => /sameboy-frame\.html/.test(candidate.url())), { timeout: 20_000 }).toBe(true);
+  const frame = page.frame({ url: /sameboy-frame\.html/ });
+  if (!frame) throw new Error("SameBoy iframe did not attach");
+  await frame.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
+  await page.getByRole("button", { name: "Open game menu" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Return to library" }).click();
+  await expect(page).toHaveURL(/\/library$/);
+  expect(await page.evaluate(() => window.__sameBoyShutdownMessages)).toEqual(["save-state", "save-battery", "frame-exit"]);
+});

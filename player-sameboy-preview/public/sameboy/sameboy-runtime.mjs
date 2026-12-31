@@ -2,7 +2,7 @@ const MAX_ROM_BYTES = 16 * 1024 * 1024;
 const MAX_STATE_BYTES = 4 * 1024 * 1024;
 
 /** Direct pixzer host for the pinned SameBoy libretro core. */
-export async function createSameBoyRuntime({ createModule, canvas, audioContext, onDiagnostic }) {
+export async function createSameBoyRuntime({ createModule, canvas, audioContext, onDiagnostic, soundEnabled = true }) {
   if (!canvas || typeof createModule !== "function") throw new TypeError("SameBoy runtime dependencies are missing");
   const coreModule = await createModule();
   const context = canvas.getContext("2d", { alpha: false, desynchronized: true });
@@ -35,6 +35,11 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
   let activeAudioResumeStartedAt = null;
   let imageData = null;
   let nextAudioTime = 0;
+  const audioOutputGain = audioContext?.createGain?.() ?? null;
+  if (audioOutputGain) {
+    audioOutputGain.gain.value = soundEnabled ? 1 : 0;
+    audioOutputGain.connect(audioContext.destination);
+  }
 
   audioContext?.addEventListener?.("statechange", () => {
     if (audioContext.state !== "running" || activeAudioResumeStartedAt === null) return;
@@ -78,7 +83,7 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
     }
     const source = audioContext.createBufferSource();
     source.buffer = buffer;
-    source.connect(audioContext.destination);
+    source.connect(audioOutputGain ?? audioContext.destination);
     // Keep successive frame buffers contiguous. A fixed lead added on every
     // RAF tick creates a gap even when the next buffer is already scheduled.
     const startAt = Math.max(audioContext.currentTime, nextAudioTime);
@@ -112,6 +117,11 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
       setButtonsCore(mask);
     },
     getAudioStats() { return { frames: audioFramesCore(), sampleRate: audioRateCore() }; },
+    setSoundEnabled(enabled) {
+      if (typeof enabled !== "boolean") return false;
+      if (audioOutputGain) audioOutputGain.gain.value = enabled ? 1 : 0;
+      return true;
+    },
     getPolledButtons() { return polledButtonsCore(); },
     resumeAudio() {
       assertLive();
@@ -223,6 +233,7 @@ export async function createSameBoyRuntime({ createModule, canvas, audioContext,
     dispose() {
       if (disposed) return;
       deinitCore();
+      try { audioOutputGain?.disconnect(); } catch { /* Audio context may already be closed. */ }
       disposed = true;
       loaded = false;
     },

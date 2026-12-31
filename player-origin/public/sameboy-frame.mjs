@@ -332,6 +332,7 @@ async function start(message) {
     createModule: () => Promise.resolve(coreModule),
     canvas,
     audioContext,
+    soundEnabled: message.soundEnabled !== false,
     onDiagnostic: ({ operation: operationName, event, durationMs, internalError }) => {
       if (operationName === "audio-resume") {
         audioResumePending = event === "started";
@@ -436,6 +437,15 @@ window.addEventListener("message", (event) => {
     if (message.command === "pause") paused = true;
     else if (message.command === "resume") paused = false;
     else if (message.command === "restart") runtime?.reset();
+    else if (message.command === "sound" && typeof message.enabled === "boolean") runtime?.setSoundEnabled(message.enabled);
+    else if (message.command === "shutdown") {
+      try { if (runtime) send("save-state", { payload: runtime.saveState() }); } catch { /* Keep prior local saves if final snapshot is unavailable. */ }
+      try { if (runtime) send("save-battery", { payload: runtime.saveBattery() }); } catch { /* Battery preservation is best effort. */ }
+      try { runtime?.dispose(); } catch { /* Continue releasing browser resources. */ }
+      runtime = null;
+      if (audioContext && audioContext.state !== "closed") void audioContext.close().catch(() => {});
+      send("frame-exit");
+    }
     else if (message.command === "save") {
       if (runtime) send("save-state", { payload: runtime.saveState() });
       if (runtime) send("save-battery", { payload: runtime.saveBattery() });

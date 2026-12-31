@@ -8,6 +8,7 @@ function createFixture() {
   let runCount = 0;
   let resumeCalls = 0;
   const buffers = [];
+  const gains = [];
   const functions = {
     pz_init: () => 1,
     pz_load: () => 1,
@@ -30,7 +31,7 @@ function createFixture() {
     pz_battery_size: () => 0,
     pz_restore_battery: () => 1,
   };
-  const module = {
+  const coreModule = {
     HEAPU8: bytes,
     HEAP16: new Int16Array(heap),
     cwrap: (name) => functions[name],
@@ -48,6 +49,11 @@ function createFixture() {
     currentTime: 1,
     destination: {},
     resume: () => { resumeCalls += 1; return new Promise(() => {}); },
+    createGain: () => {
+      const gain = { gain: { value: 1 }, connect: () => {} };
+      gains.push(gain);
+      return gain;
+    },
     createBuffer: (channels, frames, sampleRate) => {
       buffers.push({ channels, frames, sampleRate });
       return {
@@ -60,9 +66,10 @@ function createFixture() {
   return {
     audioContext,
     buffers,
+    gains,
     get runCount() { return runCount; },
     get resumeCalls() { return resumeCalls; },
-    create: () => createSameBoyRuntime({ createModule: async () => module, canvas, audioContext }),
+    create: () => createSameBoyRuntime({ createModule: async () => coreModule, canvas, audioContext }),
   };
 }
 
@@ -78,6 +85,11 @@ test("SameBoy runs while audio resume is pending and uses the core stereo sample
   assert.equal(fixture.resumeCalls, 0, "ROM startup must not call AudioContext.resume");
   assert.equal(fixture.runCount, 1, "the first frame must execute while audio is suspended");
   assert.deepEqual(runtime.getAudioStats(), { frames: 733, sampleRate: 48000 });
+  assert.equal(fixture.gains[0].gain.value, 1, "sound starts enabled without changing multimedia volume");
+  runtime.setSoundEnabled(false);
+  assert.equal(fixture.gains[0].gain.value, 0);
+  runtime.setSoundEnabled(true);
+  assert.equal(fixture.gains[0].gain.value, 1);
   assert.deepEqual(fixture.buffers, [], "suspended audio must not queue stale samples");
 
   const resume = runtime.resumeAudio();
