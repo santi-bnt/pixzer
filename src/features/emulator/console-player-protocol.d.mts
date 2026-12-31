@@ -11,7 +11,7 @@ export type PlayerFrameMessage =
     }
   | {
       type: "diagnostic";
-      code: "rom-received" | "wasm-initialized" | "rom-loaded" | "execution-started" | "operation" | "core-registry-validated" | "rom-blob-accepted" | "core-runtime-ready" | "runtime-error" | "runtime-rejection" | "audio-test-tone";
+      code: "rom-received" | "wasm-initialized" | "rom-loaded" | "execution-started" | "operation" | "core-registry-validated" | "rom-blob-accepted" | "core-runtime-ready" | "runtime-error" | "runtime-rejection" | "audio-test-tone" | "html-audio-test";
       bytes?: number;
       errorCode?: string;
       stage?: string;
@@ -20,8 +20,14 @@ export type PlayerFrameMessage =
       durationMs?: number;
       internalError?: string;
       audioTestEvent?: "started" | "completed" | "no-signal";
+      audioElementEvent?: "started" | "resolved" | "rejected" | "ended" | "timed-out";
+      audioElementErrorName?: "NotAllowedError" | "NotSupportedError" | "AbortError" | "SecurityError" | "EncodingError" | "MediaError";
+      audioElementReadyState?: number;
+      audioElementNetworkState?: number;
+      audioElementCurrentTime?: number;
+      audioElementDuration?: number | null;
       audioPath?: "iframe";
-      contextState?: "running" | "suspended" | "closed" | "unavailable";
+      contextState?: "running" | "suspended" | "interrupted" | "closed" | "unavailable";
       contextSampleRate?: number | null;
       audioSessionAvailable?: boolean;
       audioSessionType?: string;

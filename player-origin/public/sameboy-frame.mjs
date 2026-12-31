@@ -2,6 +2,7 @@ const statusNode = document.querySelector("#status");
 const canvas = document.querySelector("#screen");
 const audioButton = document.querySelector("#audio-enable");
 const audioTestButton = document.querySelector("#audio-test");
+const audioElementTestButton = document.querySelector("#audio-element-test");
 const audioTestStatus = document.querySelector("#audio-test-status");
 const parentOrigin = document.referrer ? new URL(document.referrer).origin : "";
 const validNonce = (value) => typeof value === "string" && /^[a-f0-9-]{36}$/i.test(value);
@@ -56,9 +57,79 @@ function updateAudioButton() {
   const needsResume = Boolean(audioContext && audioContext.state !== "running" && audioContext.state !== "closed");
   audioButton.hidden = !runtime || !needsResume;
   audioTestButton.hidden = !runtime || !diagnosticsEnabled;
+  audioElementTestButton.hidden = !runtime || !diagnosticsEnabled;
   audioButton.disabled = audioResumePending;
   audioButton.textContent = audioResumePending ? "Enabling sound…" : audioResumeTimedOut ? "Retry sound" : "Enable sound";
   audioButton.setAttribute("aria-label", audioButton.textContent);
+}
+
+function createTestWav() {
+  const sampleRate = 48000;
+  const sampleCount = sampleRate;
+  const dataBytes = sampleCount * 2;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+  const text = (offset, value) => { for (let index = 0; index < value.length; index += 1) view.setUint8(offset + index, value.charCodeAt(index)); };
+  text(0, "RIFF"); view.setUint32(4, 36 + dataBytes, true); text(8, "WAVE");
+  text(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, "data"); view.setUint32(40, dataBytes, true);
+  for (let sample = 0; sample < sampleCount; sample += 1) view.setInt16(44 + sample * 2, Math.round(Math.sin((2 * Math.PI * 440 * sample) / sampleRate) * 0.12 * 32767), true);
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+function runHtmlAudioTestFromGesture() {
+  if (!diagnosticsEnabled || !runtime) return;
+  requestPlaybackAudioSession();
+  const startedAt = performance.now();
+  const audio = new Audio();
+  const objectUrl = URL.createObjectURL(createTestWav());
+  audio.preload = "auto";
+  audio.volume = 1;
+  audio.src = objectUrl;
+  let playSettled = false;
+  const report = (event, error) => {
+    const state = audioPlatformState();
+    const errorName = error instanceof Error && ["NotAllowedError", "NotSupportedError", "AbortError", "SecurityError", "EncodingError"].includes(error.name) ? error.name : error ? "MediaError" : undefined;
+    const detail = {
+      audioPath: "iframe", event, ...state,
+      audioElementReadyState: audio.readyState,
+      audioElementNetworkState: audio.networkState,
+      audioElementCurrentTime: Math.min(10, Math.max(0, Number.isFinite(audio.currentTime) ? audio.currentTime : 0)),
+      audioElementDuration: Number.isFinite(audio.duration) ? Math.min(10, Math.max(0, audio.duration)) : null,
+      durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      ...(errorName ? { audioElementErrorName: errorName } : {}),
+    };
+    diagnostic("html-audio-test", detail);
+    audioTestStatus.hidden = false;
+    audioTestStatus.textContent = `HTMLAudioElement ${event}; context=${state.contextState}; ready=${audio.readyState}; network=${audio.networkState}; ${errorName ?? "play() result recorded"}`;
+  };
+  audio.addEventListener("ended", () => report("ended"), { once: true });
+  audio.addEventListener("error", () => { if (!playSettled) { playSettled = true; report("rejected", new Error("MediaError")); } }, { once: true });
+  let playPromise;
+  try {
+    // Invoke play synchronously in this iframe's trusted touch/click handler.
+    playPromise = audio.play();
+  } catch (error) {
+    playSettled = true;
+    report("rejected", error);
+    URL.revokeObjectURL(objectUrl);
+    return;
+  }
+  report("started");
+  void playPromise.then(() => {
+    if (playSettled) return;
+    playSettled = true;
+    report("resolved");
+  }).catch((error) => {
+    if (playSettled) return;
+    playSettled = true;
+    report("rejected", error);
+  });
+  setTimeout(() => {
+    if (!playSettled) report("timed-out");
+    audio.pause(); audio.removeAttribute("src"); audio.load(); URL.revokeObjectURL(objectUrl);
+  }, 4000);
 }
 
 function audioPlatformState() {
@@ -284,6 +355,15 @@ async function start(message) {
   }, { passive: false });
   audioTestButton.addEventListener("click", (event) => {
     if (event.detail === 0) runTestSoundFromGesture();
+  });
+  audioElementTestButton.addEventListener("pointerdown", (event) => {
+    if (!diagnosticsEnabled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    runHtmlAudioTestFromGesture();
+  }, { passive: false });
+  audioElementTestButton.addEventListener("click", (event) => {
+    if (event.detail === 0) runHtmlAudioTestFromGesture();
   });
   audioButton.addEventListener("click", (event) => {
     // Pointer activation already ran on pointerdown; this keeps assistive

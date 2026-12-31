@@ -76,6 +76,7 @@ export function parsePlayerFrameMessage(value, nonce) {
       "runtime-error",
       "runtime-rejection",
       "audio-test-tone",
+      "html-audio-test",
     ]);
     if (typeof value.code !== "string" || !allowedCodes.has(value.code)) return null;
     if (value.bytes !== undefined && (!Number.isSafeInteger(value.bytes) || value.bytes < 0 || value.bytes > PLAYER_MAX_ROM_BYTES)) return null;
@@ -87,10 +88,11 @@ export function parsePlayerFrameMessage(value, nonce) {
     const durationMs = Number.isSafeInteger(value.durationMs) && value.durationMs >= 0 && value.durationMs <= 600_000 ? value.durationMs : undefined;
     const internalError = typeof value.internalError === "string" && ["core-load-failed", "rom-load-failed", "invalid-rom-payload", "wasm-runtime-failed", "sameboy-core-init-failed", "sameboy-rejected-rom", "runtime-module-failed", "audio-context-failed", "audio-resume-rejected", "sameboy-load-failed", "first-frame-failed", "runtime-error"].includes(value.internalError) ? value.internalError : undefined;
     const audioTestEvent = value.code === "audio-test-tone" && ["started", "completed", "no-signal"].includes(value.event) ? value.event : undefined;
+    const audioElementEvent = value.code === "html-audio-test" && ["started", "resolved", "rejected", "ended", "timed-out"].includes(value.event) ? value.event : undefined;
     // This diagnostic code is accepted only from the authenticated-origin iframe;
     // older cached player bundles do not include audioPath yet.
-    const audioPath = value.code === "audio-test-tone" && (value.audioPath === undefined || value.audioPath === "iframe") ? "iframe" : undefined;
-    const contextState = ["running", "suspended", "closed", "unavailable"].includes(value.contextState) ? value.contextState : undefined;
+    const audioPath = (value.code === "audio-test-tone" || value.code === "html-audio-test") && (value.audioPath === undefined || value.audioPath === "iframe") ? "iframe" : undefined;
+    const contextState = ["running", "suspended", "interrupted", "closed", "unavailable"].includes(value.contextState) ? value.contextState : undefined;
     const contextSampleRate = value.contextSampleRate === null || (Number.isSafeInteger(value.contextSampleRate) && value.contextSampleRate >= 8000 && value.contextSampleRate <= 192000) ? value.contextSampleRate : undefined;
     const audioSessionAvailable = typeof value.audioSessionAvailable === "boolean" ? value.audioSessionAvailable : undefined;
     const audioSessionType = typeof value.audioSessionType === "string" && /^[a-z-]{1,32}$/.test(value.audioSessionType) ? value.audioSessionType : undefined;
@@ -98,6 +100,11 @@ export function parsePlayerFrameMessage(value, nonce) {
     const rms = typeof value.rms === "number" && Number.isFinite(value.rms) && value.rms >= 0 && value.rms <= 1.5 ? value.rms : undefined;
     const peak = typeof value.peak === "number" && Number.isFinite(value.peak) && value.peak >= 0 && value.peak <= 1.5 ? value.peak : undefined;
     const signalDetected = typeof value.signalDetected === "boolean" ? value.signalDetected : (value.code === "audio-test-tone" && rms !== undefined ? rms > 0.005 : undefined);
+    const audioElementErrorName = ["NotAllowedError", "NotSupportedError", "AbortError", "SecurityError", "EncodingError", "MediaError"].includes(value.audioElementErrorName) ? value.audioElementErrorName : undefined;
+    const audioElementReadyState = Number.isSafeInteger(value.audioElementReadyState) && value.audioElementReadyState >= 0 && value.audioElementReadyState <= 4 ? value.audioElementReadyState : undefined;
+    const audioElementNetworkState = Number.isSafeInteger(value.audioElementNetworkState) && value.audioElementNetworkState >= 0 && value.audioElementNetworkState <= 3 ? value.audioElementNetworkState : undefined;
+    const audioElementCurrentTime = typeof value.audioElementCurrentTime === "number" && Number.isFinite(value.audioElementCurrentTime) && value.audioElementCurrentTime >= 0 && value.audioElementCurrentTime <= 10 ? value.audioElementCurrentTime : undefined;
+    const audioElementDuration = value.audioElementDuration === null || (typeof value.audioElementDuration === "number" && Number.isFinite(value.audioElementDuration) && value.audioElementDuration >= 0 && value.audioElementDuration <= 10) ? value.audioElementDuration : undefined;
     return {
       type: "diagnostic",
       code: value.code,
@@ -109,6 +116,12 @@ export function parsePlayerFrameMessage(value, nonce) {
       ...(durationMs === undefined ? {} : { durationMs }),
       ...(internalError === undefined ? {} : { internalError }),
       ...(audioTestEvent === undefined ? {} : { audioTestEvent }),
+      ...(audioElementEvent === undefined ? {} : { audioElementEvent }),
+      ...(audioElementErrorName === undefined ? {} : { audioElementErrorName }),
+      ...(audioElementReadyState === undefined ? {} : { audioElementReadyState }),
+      ...(audioElementNetworkState === undefined ? {} : { audioElementNetworkState }),
+      ...(audioElementCurrentTime === undefined ? {} : { audioElementCurrentTime }),
+      ...(audioElementDuration === undefined ? {} : { audioElementDuration }),
       ...(audioPath === undefined ? {} : { audioPath }),
       ...(contextState === undefined ? {} : { contextState }),
       ...(contextSampleRate === undefined ? {} : { contextSampleRate }),
