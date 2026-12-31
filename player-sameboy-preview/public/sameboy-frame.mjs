@@ -10,7 +10,9 @@ let nonce = "";
 let runtime = null;
 let audioContext = null;
 let audioResumePending = false;
-let audioResumeTimedOut = false;
+let audioResumeAttempted = false;
+let audioManualAttemptUsed = false;
+let audioResumeFailed = false;
 let paused = false;
 let mask = 0;
 let lastFrame = 0;
@@ -55,11 +57,11 @@ async function measureOperation(name, work) {
 
 function updateAudioButton() {
   const needsResume = Boolean(audioContext && audioContext.state !== "running" && audioContext.state !== "closed");
-  audioButton.hidden = !runtime || !needsResume;
+  audioButton.hidden = !runtime || !needsResume || !audioResumeFailed || audioManualAttemptUsed;
   audioTestButton.hidden = !runtime || !diagnosticsEnabled;
   audioElementTestButton.hidden = !runtime || !diagnosticsEnabled;
   audioButton.disabled = audioResumePending;
-  audioButton.textContent = audioResumePending ? "Enabling sound…" : audioResumeTimedOut ? "Retry sound" : "Enable sound";
+  audioButton.textContent = "Enable sound";
   audioButton.setAttribute("aria-label", audioButton.textContent);
 }
 
@@ -162,12 +164,22 @@ function reportAudioPlatformState(reason) {
   }
 }
 
-function resumeAudioFromGesture() {
+function resumeAudioFromGesture(event, manualActivation = false) {
+  const target = event?.target;
+  const manual = manualActivation || (target instanceof Node && audioButton.contains(target));
+  if (!runtime || audioContext?.state === "running" || audioResumePending) return;
+  if (manual && (!audioResumeFailed || audioManualAttemptUsed)) return;
+  if (audioResumeAttempted && !manual) return;
+  if (audioResumeFailed && !manual) return;
+  audioResumeAttempted = true;
+  if (manual) audioManualAttemptUsed = true;
+  audioResumeFailed = false;
   try {
     // Keep this call directly inside the trusted iframe gesture handler.
     requestPlaybackAudioSession();
     runtime?.resumeAudio?.();
   } catch {
+    audioResumeFailed = true;
     updateAudioButton();
   }
 }
@@ -318,7 +330,7 @@ async function start(message) {
   audioContext?.addEventListener?.("statechange", () => {
     if (audioContext?.state === "running") {
       audioResumePending = false;
-      audioResumeTimedOut = false;
+      audioResumeFailed = false;
     }
     reportAudioPlatformState("AudioContext statechange");
     updateAudioButton();
@@ -335,9 +347,17 @@ async function start(message) {
     soundEnabled: message.soundEnabled !== false,
     onDiagnostic: ({ operation: operationName, event, durationMs, internalError }) => {
       if (operationName === "audio-resume") {
-        audioResumePending = event === "started";
-        audioResumeTimedOut = event === "pending";
-        if (event === "completed" || event === "failed") audioResumeTimedOut = false;
+        if (event === "started") {
+          audioResumePending = true;
+          audioResumeFailed = false;
+        } else if (event === "completed") {
+          audioResumePending = false;
+          audioResumeFailed = false;
+        } else if (event === "failed") {
+          audioResumePending = false;
+          audioResumeFailed = true;
+        }
+        // `pending` is only a long-running attempt, not an activation failure.
         updateAudioButton();
       }
       operation(operationName, event, {
@@ -350,7 +370,7 @@ async function start(message) {
   // Try delegated autoplay once after creating the core. This is best-effort:
   // it never gates ROM loading or frame execution; Safari can still require
   // the visible in-frame Enable sound fallback for a cross-origin player.
-  if (audioContext && audioContext.state !== "running") void runtime.resumeAudio();
+  if (audioContext && audioContext.state !== "running") resumeAudioFromGesture();
   audioTestButton.addEventListener("pointerdown", (event) => {
     if (!diagnosticsEnabled) return;
     event.preventDefault();
@@ -372,7 +392,7 @@ async function start(message) {
   audioButton.addEventListener("click", (event) => {
     // Pointer activation already ran on pointerdown; this keeps assistive
     // activation working without issuing a second resume call for one tap.
-    if (event.detail === 0) resumeAudioFromGesture();
+    if (event.detail === 0) resumeAudioFromGesture(undefined, true);
   });
   if (diagnosticsEnabled) window.__sameBoyRuntime = runtime;
   startupStage = "load-rom-bytes";
