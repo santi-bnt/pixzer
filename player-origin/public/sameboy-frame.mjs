@@ -80,7 +80,6 @@ function createTestWav() {
 
 function runHtmlAudioTestFromGesture() {
   if (!diagnosticsEnabled || !runtime) return;
-  requestPlaybackAudioSession();
   const startedAt = performance.now();
   const audio = new Audio();
   const objectUrl = URL.createObjectURL(createTestWav());

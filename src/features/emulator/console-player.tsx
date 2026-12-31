@@ -208,6 +208,19 @@ function requestPlaybackAudioSession(): AudioSessionSnapshot {
   };
 }
 
+function readAudioSession(): AudioSessionSnapshot {
+  let session: unknown;
+  try { session = Reflect.get(navigator, "audioSession"); } catch { session = null; }
+  if (!isRecord(session)) return { available: false, type: "unavailable", state: "unavailable" };
+  const type = Reflect.get(session, "type");
+  const state = Reflect.get(session, "state");
+  return {
+    available: true,
+    type: typeof type === "string" && /^[a-z-]{1,32}$/.test(type) ? type : "unavailable",
+    state: typeof state === "string" && /^[a-z-]{1,24}$/.test(state) ? state : "unavailable",
+  };
+}
+
 function createSameBoyTestWav(): Blob {
   const sampleRate = 48_000;
   const sampleCount = sampleRate;
@@ -427,7 +440,7 @@ export function ConsolePlayer({
   const runSameBoyMainHtmlAudioTest = useCallback(() => {
     if (!sameBoyDiagnosticsEnabled) return;
     const startedAt = performance.now();
-    const audioSession = requestPlaybackAudioSession();
+    const audioSession = readAudioSession();
     const audio = new Audio();
     const objectUrl = URL.createObjectURL(createSameBoyTestWav());
     let playResult: SameBoyHtmlAudioResult["playResult"] = "pending";
