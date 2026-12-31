@@ -5,7 +5,7 @@ import type { ConsoleId } from "@/features/player/contracts";
 import type { ControlLabelMode } from "@/features/emulator/control-label-preferences.mjs";
 import { keyLabel } from "@/features/emulator/input-controls.mjs";
 import { subscribeControlPreferences } from "@/features/emulator/input-controls.mjs";
-import { GAME_BOY_DMG01_GEOMETRY, normalizedRectStyle } from "@/features/emulator/console-geometry";
+import { normalizedRectStyle } from "@/features/emulator/console-geometry";
 import { PIXZER_GB_MODERN_SKIN } from "@/features/emulator/console-skins";
 import { adjustGameBoyControlRects, defaultGameBoyControlLayout, isValidGameBoyControlRects, type GameBoyControlId, type GameBoyControlLayout, type GameBoyControlRect } from "@/features/emulator/control-layout-preferences.mjs";
 import { dpadActionsAt } from "@/features/emulator/player-input-router.mjs";
@@ -284,33 +284,23 @@ const PALETTES: Record<ConsoleId, Record<string, { body: string; highlight: stri
   n64: { gray: { body: "#b6b7b4", highlight: "#e3e3df", shadow: "#777875" }, "atomic-purple": { body: "#775e8c", highlight: "#ac91c1", shadow: "#503d65" }, "jungle-green": { body: "#598661", highlight: "#8bb68f", shadow: "#38583f" }, "fire-orange": { body: "#bd6541", highlight: "#e39665", shadow: "#784329" } },
 };
 
-function ClassicGameBoyVector({ portrait, playerActive }: { portrait: boolean; playerActive: boolean }) {
+function ClassicGameBoyVector({ portrait }: { portrait: boolean }) {
   if (portrait) return <>
     <svg aria-hidden="true" className={styles.classicVectorArt} viewBox="0 0 2107 3614">
       <rect x="28" y="28" width="2051" height="3558" rx="148" fill="#000" opacity=".10"/>
       <rect x="20" y="16" width="2067" height="3578" rx="152" fill="var(--photo-case-color)" stroke="#ffffff" strokeOpacity=".28" strokeWidth="10"/>
       <rect x="78" y="70" width="1951" height="3470" rx="124" fill="none" stroke="#101216" strokeOpacity=".14" strokeWidth="8"/>
-      <rect x="62" y="158" width="1983" height="1402" rx="75" fill="#24282d" stroke="#111317" strokeWidth="20"/>
-      <rect x="88" y="184" width="1931" height="1350" rx="48" fill="#343a40" stroke="#747a7e" strokeOpacity=".38" strokeWidth="8"/>
-      <circle cx="302" cy="845" r="33" fill="#393d41" stroke="#202327" strokeWidth="8"/>
-      <g fill="#51565a" opacity=".8">{Array.from({ length: 16 }, (_, index) => <circle cx={1405 + (index % 4) * 54} cy={3212 + Math.floor(index / 4) * 54} r="13" key={index}/>)}</g>
-      <path d="M150 3380h1807" stroke="#ffffff" strokeOpacity=".13" strokeWidth="8"/>
     </svg>
-    <span aria-hidden="true" className={`${styles.photoPowerLed} ${playerActive ? styles.photoPowerLedOn : ""}`} style={normalizedRectStyle(GAME_BOY_DMG01_GEOMETRY.powerLed)} />
   </>;
   return <>
     <svg aria-hidden="true" className={styles.classicVectorArt} viewBox="0 0 900 416">
       <rect x="8" y="9" width="884" height="398" rx="75" fill="#000" opacity=".10"/>
       <rect x="5" y="5" width="884" height="398" rx="72" fill="var(--photo-case-color)" stroke="#ffffff" strokeOpacity=".28" strokeWidth="4"/>
-      <rect x="241" y="17" width="418" height="382" rx="31" fill="#24282d" stroke="#111317" strokeWidth="8"/>
-      <rect x="253" y="29" width="394" height="358" rx="22" fill="#343a40" stroke="#747a7e" strokeOpacity=".38" strokeWidth="4"/>
-      <circle cx="74" cy="68" r="11" fill="#393d41" stroke="#202327" strokeWidth="3"/>
     </svg>
-    <span aria-hidden="true" className={`${styles.photoPowerLed} ${playerActive ? styles.photoPowerLedOn : ""}`} style={{ left: "7.67%", top: "15.14%", width: "1.11%", height: "2.4%" }} />
   </>;
 }
 
-function GameBoySkin({ consoleId, mode, portrait, layoutProfile, shellColor, screen, actions, bindings, onAction, playerActive, pressed, touchOpen, preferenceKey, labelMode, controlLayout, controlLayoutEditing = false, onControlLayoutChange }: {
+function GameBoySkin({ consoleId, mode, portrait, layoutProfile, shellColor, screen, actions, bindings, onAction, pressed, touchOpen, preferenceKey, labelMode, controlLayout, controlLayoutEditing = false, onControlLayoutChange }: {
   consoleId: "gb" | "gbc";
   mode: "modern" | "classic" | "transparent" | "solo";
   portrait: boolean;
@@ -320,7 +310,6 @@ function GameBoySkin({ consoleId, mode, portrait, layoutProfile, shellColor, scr
   actions: Action[];
   bindings: Record<string, string>;
   onAction: Props["onAction"];
-  playerActive: boolean;
   pressed: ReadonlySet<string>;
   touchOpen: boolean;
   preferenceKey?: string;
@@ -496,7 +485,7 @@ function GameBoySkin({ consoleId, mode, portrait, layoutProfile, shellColor, scr
   return <>
     <div className={rootClass} data-console-shell={mode === "solo" ? "solo" : consoleId} data-shell-color={shellColor} data-visual-mode={mode} data-skin={mode === "modern" ? PIXZER_GB_MODERN_SKIN.id : undefined} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"} style={rootStyle}>
       <div className={styles.skinStage} data-skin-stage={mode} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"} ref={stageRef}>
-      {mode === "classic" && <ClassicGameBoyVector portrait={portrait} playerActive={playerActive} />}
+      {mode === "classic" && <ClassicGameBoyVector portrait={portrait} />}
       <div className={screenClass} data-console-screen={consoleId} ref={screenRef} style={screenStyle}>{screen}</div>
       <div aria-hidden="true" className={`${styles.modernDevice} ${styles.controlLayoutReference}`} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"}>
         <div className={`${styles.gbSkinControls} ${styles.modernControls}`}>
@@ -534,7 +523,7 @@ function GameBoySkin({ consoleId, mode, portrait, layoutProfile, shellColor, scr
   </>;
 }
 
-export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false, screen, actions, bindings, onAction, onAnalog, visualMode = "legacy", visualPressedActions = new Set<string>(), playerActive = false, transparencyPreferenceKey, controlLabelMode = "both", gameBoyControlLayout, gameBoyControlLayoutEditing = false, onGameBoyControlLayoutChange }: Props) {
+export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false, screen, actions, bindings, onAction, onAnalog, visualMode = "legacy", visualPressedActions = new Set<string>(), transparencyPreferenceKey, controlLabelMode = "both", gameBoyControlLayout, gameBoyControlLayoutEditing = false, onGameBoyControlLayoutChange }: Props) {
   const [viewportLayout, setViewportLayout] = useState<"mobilePortrait" | "mobileLandscape" | "tablet" | "desktop">("mobilePortrait");
   useEffect(() => {
     const update = () => {
@@ -560,7 +549,7 @@ export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false
   if (consoleId === "gb" || consoleId === "gbc") {
     const mode: "modern" | "classic" | "transparent" | "solo" = visualMode === "solo" ? "solo" : visualMode === "classic" ? "classic" : visualMode === "transparent" ? "transparent" : "modern";
     const portraitLayout = viewportLayout === "mobilePortrait" || (viewportLayout === "tablet" && typeof window !== "undefined" && window.innerHeight >= window.innerWidth);
-    return <GameBoySkin consoleId={consoleId} mode={mode} portrait={portraitLayout} layoutProfile={viewportLayout} shellColor={shellColor} screen={screen} actions={actions} bindings={bindings} onAction={onAction} playerActive={playerActive} pressed={visualPressedActions} touchOpen={touchOpen} preferenceKey={transparencyPreferenceKey} labelMode={controlLabelMode} controlLayout={gameBoyControlLayout} controlLayoutEditing={gameBoyControlLayoutEditing} onControlLayoutChange={onGameBoyControlLayoutChange} />;
+    return <GameBoySkin consoleId={consoleId} mode={mode} portrait={portraitLayout} layoutProfile={viewportLayout} shellColor={shellColor} screen={screen} actions={actions} bindings={bindings} onAction={onAction} pressed={visualPressedActions} touchOpen={touchOpen} preferenceKey={transparencyPreferenceKey} labelMode={controlLabelMode} controlLayout={gameBoyControlLayout} controlLayoutEditing={gameBoyControlLayoutEditing} onControlLayoutChange={onGameBoyControlLayoutChange} />;
   }
 
   if (consoleId === "n64") {
