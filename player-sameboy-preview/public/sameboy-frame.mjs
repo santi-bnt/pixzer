@@ -6,14 +6,11 @@ const audioElementTestButton = document.querySelector("#audio-element-test");
 const audioTestStatus = document.querySelector("#audio-test-status");
 const parentOrigin = document.referrer ? new URL(document.referrer).origin : "";
 const validNonce = (value) => typeof value === "string" && /^[a-f0-9-]{36}$/i.test(value);
-const MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS = 5;
 let nonce = "";
 let runtime = null;
 let audioContext = null;
 let audioResumePending = false;
-let automaticAudioResumeAttempts = 0;
-let audioManualAttemptUsed = false;
-let audioResumeFailed = false;
+let audioResumeTimedOut = false;
 let paused = false;
 let mask = 0;
 let lastFrame = 0;
@@ -58,12 +55,11 @@ async function measureOperation(name, work) {
 
 function updateAudioButton() {
   const needsResume = Boolean(audioContext && audioContext.state !== "running" && audioContext.state !== "closed");
-  const manualActivationAvailable = audioResumeFailed && automaticAudioResumeAttempts >= MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS && !audioManualAttemptUsed;
-  audioButton.hidden = !runtime || !needsResume || !manualActivationAvailable;
+  audioButton.hidden = !runtime || !needsResume;
   audioTestButton.hidden = !runtime || !diagnosticsEnabled;
   audioElementTestButton.hidden = !runtime || !diagnosticsEnabled;
   audioButton.disabled = audioResumePending;
-  audioButton.textContent = "Enable sound";
+  audioButton.textContent = audioResumePending ? "Enabling sound…" : audioResumeTimedOut ? "Retry sound" : "Enable sound";
   audioButton.setAttribute("aria-label", audioButton.textContent);
 }
 
@@ -166,24 +162,12 @@ function reportAudioPlatformState(reason) {
   }
 }
 
-function resumeAudioFromGesture(event, manualActivation = false) {
-  const target = event?.target;
-  const manual = manualActivation || (target instanceof Node && audioButton.contains(target));
-  if (!runtime || audioContext?.state === "running" || audioResumePending) return;
-  if (manual) {
-    if (!audioResumeFailed || automaticAudioResumeAttempts < MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS || audioManualAttemptUsed) return;
-    audioManualAttemptUsed = true;
-  } else {
-    if (automaticAudioResumeAttempts >= MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS) return;
-    automaticAudioResumeAttempts += 1;
-  }
-  audioResumeFailed = false;
+function resumeAudioFromGesture() {
   try {
     // Keep this call directly inside the trusted iframe gesture handler.
     requestPlaybackAudioSession();
     runtime?.resumeAudio?.();
   } catch {
-    audioResumeFailed = automaticAudioResumeAttempts >= MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS;
     updateAudioButton();
   }
 }
@@ -334,7 +318,7 @@ async function start(message) {
   audioContext?.addEventListener?.("statechange", () => {
     if (audioContext?.state === "running") {
       audioResumePending = false;
-      audioResumeFailed = false;
+      audioResumeTimedOut = false;
     }
     reportAudioPlatformState("AudioContext statechange");
     updateAudioButton();
@@ -351,21 +335,9 @@ async function start(message) {
     soundEnabled: message.soundEnabled !== false,
     onDiagnostic: ({ operation: operationName, event, durationMs, internalError }) => {
       if (operationName === "audio-resume") {
-        if (event === "started") {
-          audioResumePending = true;
-          audioResumeFailed = false;
-        } else if (event === "completed") {
-          audioResumePending = false;
-          audioResumeFailed = false;
-        } else if (event === "pending") {
-          // A fresh direct touch can retry; the CTA stays hidden until the
-          // bounded automatic attempt budget has been used.
-          audioResumePending = false;
-          audioResumeFailed = automaticAudioResumeAttempts >= MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS;
-        } else if (event === "failed") {
-          audioResumePending = false;
-          audioResumeFailed = automaticAudioResumeAttempts >= MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS;
-        }
+        audioResumePending = event === "started";
+        audioResumeTimedOut = event === "pending";
+        if (event === "completed" || event === "failed") audioResumeTimedOut = false;
         updateAudioButton();
       }
       operation(operationName, event, {
@@ -378,7 +350,7 @@ async function start(message) {
   // Try delegated autoplay once after creating the core. This is best-effort:
   // it never gates ROM loading or frame execution; Safari can still require
   // the visible in-frame Enable sound fallback for a cross-origin player.
-  if (audioContext && audioContext.state !== "running") resumeAudioFromGesture();
+  if (audioContext && audioContext.state !== "running") void runtime.resumeAudio();
   audioTestButton.addEventListener("pointerdown", (event) => {
     if (!diagnosticsEnabled) return;
     event.preventDefault();
@@ -400,7 +372,7 @@ async function start(message) {
   audioButton.addEventListener("click", (event) => {
     // Pointer activation already ran on pointerdown; this keeps assistive
     // activation working without issuing a second resume call for one tap.
-    if (event.detail === 0) resumeAudioFromGesture(undefined, true);
+    if (event.detail === 0) resumeAudioFromGesture();
   });
   if (diagnosticsEnabled) window.__sameBoyRuntime = runtime;
   startupStage = "load-rom-bytes";

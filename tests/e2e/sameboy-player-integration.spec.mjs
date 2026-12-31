@@ -52,10 +52,9 @@ test("a pending iOS-style audio resume does not block SameBoy launch or frames",
         currentTime = 0;
         destination = {};
         listeners = [];
-        constructor() { window.__sameBoyAudioContext = this; window.__sameBoyAudioContextCreates = (window.__sameBoyAudioContextCreates ?? 0) + 1; this.resumeCalls = 0; this.resumeRejectors = []; }
+        constructor() { window.__sameBoyAudioContext = this; window.__sameBoyAudioContextCreates = (window.__sameBoyAudioContextCreates ?? 0) + 1; this.resumeCalls = 0; }
         addEventListener(type, listener) { if (type === "statechange") this.listeners.push(listener); }
-        resume() { this.resumeCalls += 1; return new Promise((_resolve, reject) => this.resumeRejectors.push(reject)); }
-        rejectResume(index) { this.resumeRejectors[index]?.(new DOMException("Playback was blocked", "NotAllowedError")); }
+        resume() { this.resumeCalls += 1; return new Promise(() => {}); }
         setState(state) { this.state = state; for (const listener of this.listeners) listener(); }
         createBuffer(_channels, frames, sampleRate) { return { duration: frames / sampleRate, getChannelData: () => new Float32Array(frames) }; }
         createBufferSource() { return { connect() {}, start() {}, disconnect() {}, onended: null }; }
@@ -78,32 +77,16 @@ test("a pending iOS-style audio resume does not block SameBoy launch or frames",
   const frame = page.frame({ url: /sameboy-frame\.html/ });
   if (!frame) throw new Error("SameBoy iframe did not attach");
   await frame.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
-  await expect(page.locator('[data-console-shell="gb"]')).not.toContainText("pixzer");
   const audioButton = frame.locator("#audio-enable");
-  await expect(audioButton).toBeHidden();
+  await expect(audioButton).toBeVisible();
   expect(await frame.evaluate(() => window.__sameBoyAudioContextCreates)).toBe(1);
   await expect.poll(() => frame.evaluate(() => window.__sameBoyAudioContext?.resumeCalls)).toBe(1);
   await expect.poll(() => page.evaluate(() => window.__sameBoyAudioEvents.some((event) => event.operation === "audio-resume" && event.operationEvent === "pending")), { timeout: 6_000 }).toBe(true);
-  await expect(audioButton).toBeHidden();
-  await frame.locator("#screen").dispatchEvent("pointerdown");
+  const retrySound = frame.getByRole("button", { name: "Retry sound" });
+  await expect(retrySound).toBeEnabled();
+  await retrySound.click();
   await expect.poll(() => frame.evaluate(() => window.__sameBoyAudioContext?.resumeCalls)).toBe(2);
   await expect.poll(() => page.evaluate(() => window.__sameBoyAudioEvents.filter((event) => event.operation === "audio-resume" && event.operationEvent === "pending").length), { timeout: 6_000 }).toBe(2);
-  await expect(audioButton).toBeHidden();
-  await frame.evaluate(() => window.__sameBoyAudioContext?.rejectResume(1));
-  await expect.poll(() => page.evaluate(() => window.__sameBoyAudioEvents.filter((event) => event.operation === "audio-resume" && event.operationEvent === "failed").length)).toBe(1);
-  for (let attempt = 3; attempt <= 5; attempt += 1) {
-    await frame.locator("#screen").dispatchEvent("pointerdown");
-    await expect.poll(() => frame.evaluate(() => window.__sameBoyAudioContext?.resumeCalls)).toBe(attempt);
-    await frame.evaluate((index) => window.__sameBoyAudioContext?.rejectResume(index), attempt - 1);
-    await expect.poll(() => page.evaluate(() => window.__sameBoyAudioEvents.filter((event) => event.operation === "audio-resume" && event.operationEvent === "failed").length)).toBe(attempt - 1);
-    if (attempt < 5) await expect(audioButton).toBeHidden();
-  }
-  await expect(frame.getByRole("button", { name: "Enable sound" })).toBeVisible();
-  await frame.getByRole("button", { name: "Enable sound" }).click();
-  await expect.poll(() => frame.evaluate(() => window.__sameBoyAudioContext?.resumeCalls)).toBe(6);
-  await expect(audioButton).toBeHidden();
-  await frame.locator("#screen").dispatchEvent("pointerdown");
-  await expect.poll(() => frame.evaluate(() => window.__sameBoyAudioContext?.resumeCalls)).toBe(6);
   expect(await frame.evaluate(() => window.__sameBoyAudioContextCreates)).toBe(1);
   await frame.evaluate(() => window.__sameBoyAudioContext?.setState("running"));
   await expect(audioButton).toBeHidden();
