@@ -890,6 +890,22 @@
   box-shadow:none !important;
 }
 .directionalCross path,.photoDmg .directionalCross path,.transparentStage .directionalCross path { filter:none !important; }
+.sharedSkinControl { position:absolute; z-index:4; display:flex; min-width:0; min-height:0; touch-action:none; }
+.sharedSkinControl > .controlWrap { width:100%!important; height:100%!important; min-width:0; min-height:0!important; }
+.sharedSkinControl :global(.directionalPad) { position:relative!important; inset:auto!important; width:100%!important; height:100%!important; min-width:0; min-height:0; aspect-ratio:auto; transform:none!important; }
+.sharedSkinControl :global(button) { width:100%!important; height:100%!important; min-height:0!important; margin:0; }
+.modernDevice[data-skin-layout] .sharedSkinControl :global(.directionalPad) { position:relative!important; inset:auto!important; width:100%!important; height:100%!important; aspect-ratio:auto!important; transform:none!important; }
+.controlLayoutEditorLayer { position:absolute; z-index:20; inset:0; pointer-events:none; }
+.controlLayoutReference { position:absolute!important; z-index:0!important; inset:0!important; visibility:hidden!important; pointer-events:none!important; }
+.controlLayoutEditorHandle { position:absolute; display:flex; align-items:flex-start; justify-content:flex-start; border:2px dashed #fff; border-radius:12px; background:#d63c4240; color:#fff; box-shadow:0 0 0 1px #1118; pointer-events:auto; touch-action:none; }
+.controlLayoutEditorLabel { position:absolute; left:3px; top:3px; border-radius:5px; background:#101216dd; padding:2px 5px; font:700 10px/1.2 system-ui,sans-serif; pointer-events:none; }
+.controlLayoutResizeHandle { position:absolute; right:-7px; bottom:-7px; display:grid; width:25px; height:25px; place-items:center; border:2px solid white; border-radius:50%; background:#d63c42; color:white; font:700 15px/1 system-ui,sans-serif; box-shadow:0 2px 6px #0009; }
+.photoClassicSkin .sharedSkinControl .button_modernFace { border-color:#34363b; background:#78343e; box-shadow:inset 0 2px 3px #ffffff48,0 3px 6px #0009; }
+.photoClassicSkin .sharedSkinControl .button_modernUtility { border-color:#73777b; background:#4d5156; color:#e3e4e2; box-shadow:inset 0 1px 2px #ffffff30,0 2px 4px #0008; }
+.transparentSkin .sharedSkinControl .button_modernFace { border-color:#ffffffcf; background:#dc3c47d9; box-shadow:0 1px 5px #0006; }
+.transparentSkin .sharedSkinControl .button_modernUtility { border-color:#ffffffb8; background:#ffffff30; color:#fff; box-shadow:0 1px 5px #0006; }
+.transparentSkin .sharedSkinControl .directionalCross path { fill:#ffffffd9; stroke:#ffffffd0; }
+.transparentSkin .sharedSkinControl .directionalArm { color:#24262b; }
 
 /* The SVG artwork moves as one physical piece; its parent remains the fixed hitbox. */
 .directionalArtwork { position:absolute; inset:0; display:block; transform-origin:50% 50%; transform-style:preserve-3d; pointer-events:none; transition:transform 82ms cubic-bezier(.2,.75,.25,1); }

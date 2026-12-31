@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ConsoleHardware } from "@/features/emulator/console-hardware";
 import { PlayerLaunchPanel } from "@/features/emulator/player-launch-panel";
 import { ControlSettingsDialog } from "@/features/emulator/control-settings-dialog";
+import { defaultGameBoyControlLayout, parseGameBoyControlLayout, type GameBoyControlAdjustment, type GameBoyControlId, type GameBoyControlLayout } from "@/features/emulator/control-layout-preferences.mjs";
 import { PlayerInputRouter } from "@/features/emulator/player-input-router.mjs";
 import { createIndexedDbOfflineRepository } from "@/features/offline/storage/indexeddb-repository";
 import { sha256Blob, verifyBlobSha256 } from "@/features/offline/checksum";
@@ -474,6 +475,9 @@ export function ConsolePlayer({
   const [controlDialogMessage, setControlDialogMessage] = useState<string | null>(null);
   const [pendingControlConflict, setPendingControlConflict] = useState<{ kind: "keyboard" | "gamepad"; action: string; value: string | number; otherAction: string } | null>(null);
   const [soloMenuOpen, setSoloMenuOpen] = useState(false);
+  const [gameBoyControlEditorOpen, setGameBoyControlEditorOpen] = useState(false);
+  const [gameBoyControlLayoutDraft, setGameBoyControlLayoutDraft] = useState<GameBoyControlLayout>(() => defaultGameBoyControlLayout());
+  const gameBoyControlEditorWasPausedRef = useRef(false);
   const [soloTouchControlsOpen, setSoloTouchControlsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [keyCaptureAction, setKeyCaptureAction] = useState<string | null>(null);
@@ -680,6 +684,7 @@ export function ConsolePlayer({
   const shellColorKey = consoleShellColorStorageKey(userId, consoleId);
   const controlLabelKey = controlLabelPreferenceStorageKey(userId, consoleId);
   const skinControlsKey = `pixzer:skin-controls:${userId}:${consoleId}`;
+  const gameBoyControlLayoutKey = `pixzer:gameboy-control-layout:${userId}`;
   const storedBindings = useSyncExternalStore(
     subscribeControlPreferences,
     () => readControlPreference(keyStorageKey),
@@ -710,6 +715,11 @@ export function ConsolePlayer({
     () => readControlPreference(controlLabelKey),
     () => "",
   );
+  const storedGameBoyControlLayout = useSyncExternalStore(
+    subscribeControlPreferences,
+    () => readControlPreference(gameBoyControlLayoutKey),
+    () => "",
+  );
   useEffect(() => {
     const query = window.matchMedia("(hover: none) and (pointer: coarse)");
     const update = () => setTouchPrimaryPointer(query.matches);
@@ -718,6 +728,7 @@ export function ConsolePlayer({
     return () => query.removeEventListener("change", update);
   }, []);
   const controlLabelMode = normalizeControlLabelMode(storedControlLabelMode) ?? defaultControlLabelMode(touchPrimaryPointer);
+  const gameBoyControlLayout = parseGameBoyControlLayout(storedGameBoyControlLayout) ?? defaultGameBoyControlLayout();
   const playerView = normalizePlayerView(storedPlayerView || "full");
   const isGameBoyFamily = consoleId === "gb" || consoleId === "gbc";
   const gbVisualMode: "modern" | "classic" | "transparent" | "solo" = storedPlayerView === "classic" || storedPlayerView === "realistic" ? "classic" : storedPlayerView === "transparent" ? "transparent" : storedPlayerView === "solo" ? "solo" : "modern";
@@ -821,6 +832,7 @@ export function ConsolePlayer({
   }, [consoleId, sendInput]);
 
   const updateInputSource = useCallback((source: string, actions: readonly string[]) => {
+    if (gameBoyControlEditorOpen) return;
     const router = inputRouterRef.current;
     const transitions = router.setSourceActions(source, actions);
     if (actions.length === 0) hapticActiveSourcesRef.current.delete(source);
@@ -843,7 +855,7 @@ export function ConsolePlayer({
     }
     for (const transition of transitions) sendCoreAction(transition.action, transition.pressed);
     setVisualPressedActions(router.pressedActions());
-  }, [sendCoreAction]);
+  }, [gameBoyControlEditorOpen, sendCoreAction]);
 
   const releaseAllInputs = useCallback(() => {
     const transitions = inputRouterRef.current.clear();
@@ -1788,6 +1800,45 @@ export function ConsolePlayer({
     setSoloMenuOpen(false);
     containerRef.current?.focus({ preventScroll: true });
   }
+  function openGameBoyControlEditor() {
+    if (phase !== "ready") return;
+    gameBoyControlEditorWasPausedRef.current = pausedRef.current;
+    releaseAllInputs();
+    if (!pausedRef.current) {
+      sendCommand("pause");
+      pausedRef.current = true;
+      setPaused(true);
+    }
+    setGameBoyControlLayoutDraft(gameBoyControlLayout);
+    setSoloMenuOpen(false);
+    setGameBoyControlEditorOpen(true);
+  }
+  function updateGameBoyControlLayoutDraft(orientation: "portrait" | "landscape", id: GameBoyControlId, next: GameBoyControlAdjustment) {
+    setGameBoyControlLayoutDraft((current) => ({ ...current, [orientation]: { ...current[orientation], [id]: next } }));
+  }
+  function closeGameBoyControlEditor(save: boolean) {
+    if (save) {
+      const validated = parseGameBoyControlLayout(gameBoyControlLayoutDraft);
+      if (!validated) {
+        setNotice("The control layout was invalid. Reset it to defaults before saving.");
+        return;
+      }
+      try {
+        window.localStorage.setItem(gameBoyControlLayoutKey, JSON.stringify(validated));
+        window.dispatchEvent(new Event("pixzer-control-preferences"));
+      } catch {
+        setNotice("The control layout could not be saved on this device.");
+        return;
+      }
+    }
+    setGameBoyControlEditorOpen(false);
+    if (!gameBoyControlEditorWasPausedRef.current) {
+      sendCommand("resume");
+      pausedRef.current = false;
+      setPaused(false);
+    }
+    containerRef.current?.focus({ preventScroll: true });
+  }
   return (
     <section
       className="space-y-4 focus-visible:outline-none"
@@ -1952,6 +2003,9 @@ export function ConsolePlayer({
             touchOpen={soloTouchControlsOpen}
             transparencyPreferenceKey={skinControlsKey}
             controlLabelMode={controlLabelMode}
+            gameBoyControlLayout={gameBoyControlEditorOpen ? gameBoyControlLayoutDraft : gameBoyControlLayout}
+            gameBoyControlLayoutEditing={gameBoyControlEditorOpen}
+            onGameBoyControlLayoutChange={updateGameBoyControlLayoutDraft}
           />
           {phase === "ready" && isGameBoyFamily && <>
             <button aria-expanded={soloMenuOpen} aria-label={soloMenuOpen ? "Close game menu" : "Open game menu"} className="fixed right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] z-[55] grid size-11 place-items-center rounded-full border border-white/15 bg-black/50 text-white shadow-lg backdrop-blur-md" data-testid="immersive-game-menu-toggle" onClick={() => setSoloMenuOpen((open) => !open)} type="button"><span aria-hidden="true">{soloMenuOpen ? "×" : "⋯"}</span></button>
@@ -1969,6 +2023,7 @@ export function ConsolePlayer({
                   <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => sendCommand("save")} type="button">Guardar partida</button>
                   <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => sendCommand("load")} type="button">Cargar partida</button>
                   <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => { openControlSettings(); setSoloMenuOpen(false); }} type="button">Configurar controles</button>
+                  <button className="min-h-11 rounded-xl border border-token px-3 text-left text-sm" onClick={openGameBoyControlEditor} type="button">Customize controls</button>
                   <button className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => void toggleFullscreen()} type="button">{isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}</button>
                   {gbVisualMode === "solo" && <button aria-pressed={soloTouchControlsOpen} className="min-h-11 rounded-xl border border-token px-3 text-sm" onClick={() => setSoloTouchControlsOpen((open) => !open)} type="button">{soloTouchControlsOpen ? "Ocultar controles táctiles" : "Mostrar controles táctiles"}</button>}
                 </div>
@@ -2032,6 +2087,12 @@ export function ConsolePlayer({
               </section>
             </div>}
           </>}
+          {phase === "ready" && gameBoyControlEditorOpen && <div aria-label="Customize controls" className="fixed left-1/2 top-[max(0.5rem,env(safe-area-inset-top))] z-[65] flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-white/20 bg-black/80 p-2 text-white shadow-xl backdrop-blur-md" data-testid="control-layout-editor-toolbar" role="group">
+            <span className="px-1 text-xs font-semibold">Drag a control · drag ↘ to resize</span>
+            <button className="min-h-10 rounded-lg bg-white px-3 text-sm font-semibold text-black" data-testid="control-layout-save" onClick={() => closeGameBoyControlEditor(true)} type="button">Save</button>
+            <button className="min-h-10 rounded-lg border border-white/50 px-3 text-sm" data-testid="control-layout-cancel" onClick={() => closeGameBoyControlEditor(false)} type="button">Cancel</button>
+            <button className="min-h-10 rounded-lg border border-white/50 px-3 text-sm" data-testid="control-layout-reset" onClick={() => setGameBoyControlLayoutDraft(defaultGameBoyControlLayout())} type="button">Reset to default</button>
+          </div>}
           {phase === "ready" && soloView && <p className="sr-only" aria-live="polite">Solo game view. Keyboard and physical controller inputs remain enabled.</p>}
           {phase === "ready" && soloView && notice && <p className="mt-2 text-center text-xs text-muted" role="status">{saveBusy ? "Saving locally… " : ""}{notice}</p>}
         </div>
