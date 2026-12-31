@@ -719,6 +719,7 @@ export function ConsolePlayer({
   }, []);
   const controlLabelMode = normalizeControlLabelMode(storedControlLabelMode) ?? defaultControlLabelMode(touchPrimaryPointer);
   const playerView = normalizePlayerView(storedPlayerView || "full");
+  const isGameBoyFamily = consoleId === "gb" || consoleId === "gbc";
   const gbVisualMode: "modern" | "classic" | "transparent" | "solo" = storedPlayerView === "classic" || storedPlayerView === "realistic" ? "classic" : storedPlayerView === "transparent" ? "transparent" : storedPlayerView === "solo" ? "solo" : "modern";
   const shellColors = getConsoleShellColors(consoleId);
   const shellColor = normalizeConsoleShellColor(consoleId, storedShellColor || shellColors[0]?.id);
@@ -1733,8 +1734,8 @@ export function ConsolePlayer({
   };
   // Keep the setup/progress surface available until a core is actually ready.
   // The stored preference is applied again after a reload reaches ready.
-  const soloView = (consoleId === "gb" ? gbVisualMode === "solo" : playerView === "solo") && phase === "ready";
-  const compactReadyView = consoleId === "gb" && phase === "ready";
+  const soloView = (isGameBoyFamily ? gbVisualMode === "solo" : playerView === "solo") && phase === "ready";
+  const compactReadyView = isGameBoyFamily && phase === "ready";
   function setShellColor(value: string) {
     const next = normalizeConsoleShellColor(consoleId, value);
     try {
@@ -1772,7 +1773,7 @@ export function ConsolePlayer({
     }
   }
   function setDisplayMode(mode: "solo" | "full" | "modern" | "classic" | "transparent") {
-    const currentMode = consoleId === "gb" ? gbVisualMode : playerView;
+    const currentMode = isGameBoyFamily ? gbVisualMode : playerView;
     if (mode !== currentMode) {
       releaseAllInputs();
       if (consoleId === "n64") for (const index of [16, 17, 18, 19, 20, 21, 22, 23]) sendInput(index, 0);
@@ -1864,7 +1865,7 @@ export function ConsolePlayer({
 
       {(phase === "launching" || phase === "loading" || phase === "ready") && (
         <div data-player-view={playerView} className={`player-active-surface ${isFullscreen ? "h-full w-full overflow-y-auto bg-black p-3" : "mx-auto w-full"} ${soloView ? "max-w-6xl" : consoleId === "gb" || consoleId === "gbc" ? "max-w-xl" : consoleId === "gba" ? "max-w-5xl" : consoleId === "nds" ? "max-w-2xl" : "max-w-6xl"}`} ref={containerRef} tabIndex={-1}>
-          {phase === "ready" && consoleId !== "gb" && <div className={`mb-2 flex flex-wrap items-center justify-between gap-2 ${soloView ? "rounded-xl border border-token bg-surface px-2 py-1.5" : ""}`}>
+          {phase === "ready" && !isGameBoyFamily && <div className={`mb-2 flex flex-wrap items-center justify-between gap-2 ${soloView ? "rounded-xl border border-token bg-surface px-2 py-1.5" : ""}`}>
             <fieldset aria-label="Display mode" className="flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-token bg-surface p-1">
               <legend className="sr-only">Display mode</legend>
               <button aria-pressed={soloView} className={`min-h-9 rounded-lg px-3 text-sm ${soloView ? "bg-accent font-semibold text-[var(--accent-contrast)]" : "text-muted"}`} onClick={() => setDisplayMode("solo")} type="button">Solo juego</button>
@@ -1878,7 +1879,7 @@ export function ConsolePlayer({
             </label>}
             {soloView && <div className="flex items-center gap-2"><button aria-expanded={soloMenuOpen} className="min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => setSoloMenuOpen((open) => !open)} type="button">{soloMenuOpen ? "Ocultar menú" : "Menú del juego"}</button></div>}
           </div>}
-          {phase === "ready" && consoleId !== "gb" && soloView && soloMenuOpen && <nav aria-label="Game menu" className="mb-2 flex flex-wrap gap-2 rounded-xl border border-token bg-surface p-2">
+          {phase === "ready" && !isGameBoyFamily && soloView && soloMenuOpen && <nav aria-label="Game menu" className="mb-2 flex flex-wrap gap-2 rounded-xl border border-token bg-surface p-2">
             <a className="inline-flex min-h-10 items-center rounded-lg border border-token px-3 text-sm" href="/library">My Library</a>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={stopGame} type="button">Stop player</button>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("save")} type="button">Save state</button>
@@ -1887,8 +1888,8 @@ export function ConsolePlayer({
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={openControlSettings} type="button">Configure controls</button>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => setDisplayMode("full")} type="button">Interfaz completa</button>
           </nav>}
-          {phase === "ready" && consoleId !== "gb" && !soloView && <div className="mb-2 flex justify-end"><button aria-expanded={soloMenuOpen} className="min-h-9 rounded-xl border border-token bg-surface px-3 text-xs font-semibold" onClick={() => setSoloMenuOpen((open) => !open)} type="button">{soloMenuOpen ? "Cerrar menú" : "Menú"}</button></div>}
-          {phase === "ready" && consoleId !== "gb" && !soloView && soloMenuOpen && <nav aria-label="Game menu" className="mb-2 grid grid-cols-2 gap-2 rounded-xl border border-token bg-surface p-2 sm:grid-cols-4">
+          {phase === "ready" && !isGameBoyFamily && !soloView && <div className="mb-2 flex justify-end"><button aria-expanded={soloMenuOpen} className="min-h-9 rounded-xl border border-token bg-surface px-3 text-xs font-semibold" onClick={() => setSoloMenuOpen((open) => !open)} type="button">{soloMenuOpen ? "Cerrar menú" : "Menú"}</button></div>}
+          {phase === "ready" && !isGameBoyFamily && !soloView && soloMenuOpen && <nav aria-label="Game menu" className="mb-2 grid grid-cols-2 gap-2 rounded-xl border border-token bg-surface p-2 sm:grid-cols-4">
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => { const next = !paused; sendCommand(next ? "pause" : "resume"); pausedRef.current = next; setPaused(next); }} type="button">{paused ? "Continuar" : "Pausar"}</button>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("save")} type="button">Guardar partida</button>
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => sendCommand("load")} type="button">Cargar partida</button>
@@ -1897,7 +1898,7 @@ export function ConsolePlayer({
             <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={openControlSettings} type="button">Configurar controles</button>
             <a className="inline-flex min-h-10 items-center justify-center rounded-lg border border-token px-3 text-sm" href="/library">Volver a biblioteca</a>
           </nav>}
-          {controlsOpen && phase === "ready" && consoleId !== "gb" && <section className="mb-3 rounded-2xl border border-token bg-surface-soft p-4" aria-label="Configure controls">
+          {controlsOpen && phase === "ready" && !isGameBoyFamily && <section className="mb-3 rounded-2xl border border-token bg-surface-soft p-4" aria-label="Configure controls">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><h3 className="font-semibold">Configure controls</h3><p className="text-xs text-muted">Choose an action, then press an unused key. Changes are saved on this device for your account and console.</p></div>
 
@@ -1923,14 +1924,14 @@ export function ConsolePlayer({
             {keyConflict && <p className="mt-2 text-sm text-accent" role="alert">{keyConflict}</p>}
             <button className="mt-3 min-h-9 rounded-lg border border-token px-3 text-xs" onClick={() => closeControlSettings(true)} type="button">Save control mappings</button>
           </section>}
-          {controlsOpen && phase === "ready" && consoleId === "gb" && <ControlSettingsDialog actions={controlActions} captureAction={keyCaptureAction} consoleId={consoleId} gamepadBindings={gamepadDraft} keyboardBindings={keyboardDraft} message={controlDialogMessage} onCancel={() => closeControlSettings(false)} onCapture={(action) => { setPendingControlConflict(null); setControlDialogMessage(null); setKeyCaptureAction(action); }} onGamepadChange={updateGamepadDraft} onResolveConflict={resolveControlConflict} onRestoreDefaults={restoreControlDefaults} onSave={() => closeControlSettings(true)} pendingConflict={pendingControlConflict} />}
+          {controlsOpen && phase === "ready" && isGameBoyFamily && <ControlSettingsDialog actions={controlActions} captureAction={keyCaptureAction} consoleId={consoleId} gamepadBindings={gamepadDraft} keyboardBindings={keyboardDraft} message={controlDialogMessage} onCancel={() => closeControlSettings(false)} onCapture={(action) => { setPendingControlConflict(null); setControlDialogMessage(null); setKeyCaptureAction(action); }} onGamepadChange={updateGamepadDraft} onResolveConflict={resolveControlConflict} onRestoreDefaults={restoreControlDefaults} onSave={() => closeControlSettings(true)} pendingConflict={pendingControlConflict} />}
           <ConsoleHardware
             actions={controlActions}
             bindings={keyboardBindings}
             consoleId={consoleId}
             onAction={sendAction}
             onAnalog={sendInput}
-            visualMode={consoleId === "gb" ? gbVisualMode : "legacy"}
+            visualMode={isGameBoyFamily ? gbVisualMode : "legacy"}
             visualPressedActions={visualPressedActions}
             playerActive={phase === "ready" && !paused}
             screen={<iframe
@@ -1952,11 +1953,11 @@ export function ConsolePlayer({
             transparencyPreferenceKey={skinControlsKey}
             controlLabelMode={controlLabelMode}
           />
-          {phase === "ready" && consoleId === "gb" && <>
+          {phase === "ready" && isGameBoyFamily && <>
             <button aria-expanded={soloMenuOpen} aria-label={soloMenuOpen ? "Close game menu" : "Open game menu"} className="fixed right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] z-[55] grid size-11 place-items-center rounded-full border border-white/15 bg-black/50 text-white shadow-lg backdrop-blur-md" data-testid="immersive-game-menu-toggle" onClick={() => setSoloMenuOpen((open) => !open)} type="button"><span aria-hidden="true">{soloMenuOpen ? "×" : "⋯"}</span></button>
             {soloMenuOpen && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-5" data-testid="immersive-game-menu" onClick={() => setSoloMenuOpen(false)}>
               <section aria-label="Game menu" aria-modal="true" className="max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-token bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-text shadow-2xl sm:rounded-3xl sm:p-6" onClick={(event) => event.stopPropagation()} role="dialog">
-                <div className="mb-4 flex items-start justify-between gap-3"><div><p className="text-[10px] font-semibold uppercase tracking-[.16em] text-accent">pixzer · Game Boy</p><h2 className="mt-1 text-lg font-semibold">{title}</h2></div><button aria-label="Close game menu" className="grid size-10 shrink-0 place-items-center rounded-full border border-token" onClick={() => setSoloMenuOpen(false)} type="button">×</button></div>
+                <div className="mb-4 flex items-start justify-between gap-3"><div>{consoleId === "gb" && <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-accent">pixzer · Game Boy</p>}<h2 className="mt-1 text-lg font-semibold">{title}</h2></div><button aria-label="Close game menu" className="grid size-10 shrink-0 place-items-center rounded-full border border-token" onClick={() => setSoloMenuOpen(false)} type="button">×</button></div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <button className="min-h-11 rounded-xl bg-accent px-3 text-sm font-semibold text-[var(--accent-contrast)]" onClick={() => { sendCommand("resume"); pausedRef.current = false; setPaused(false); setSoloMenuOpen(false); }} type="button">Resume game</button>
                   {directSameBoy && <button aria-pressed={gameSoundEnabled} className="min-h-11 rounded-xl border border-token px-3 text-left text-sm" onClick={() => updateGameSound(!gameSoundEnabled)} type="button">Sound: {gameSoundEnabled ? "On" : "Off"}</button>}
@@ -2020,7 +2021,7 @@ export function ConsolePlayer({
                   </div>
                 </details>}
                 <div className="mt-4 grid gap-3 rounded-2xl border border-token p-3 sm:grid-cols-2">
-                  <label className="grid gap-1 text-xs font-medium">Skin<select aria-label="Game Boy skin" className="min-h-10 rounded-lg border border-token bg-surface px-2 text-sm" onChange={(event) => { const mode = event.currentTarget.value; if (mode === "modern" || mode === "classic" || mode === "transparent" || mode === "solo") { setDisplayMode(mode); setSoloMenuOpen(false); } }} value={gbVisualMode}><option value="modern">Moderno</option><option value="classic">Clásico</option><option value="transparent">Transparente</option><option value="solo">Solo juego</option></select></label>
+                  <label className="grid gap-1 text-xs font-medium">Skin<select aria-label={`${consoleId === "gbc" ? "Game Boy Color" : "Game Boy"} skin`} className="min-h-10 rounded-lg border border-token bg-surface px-2 text-sm" onChange={(event) => { const mode = event.currentTarget.value; if (mode === "modern" || mode === "classic" || mode === "transparent" || mode === "solo") { setDisplayMode(mode); setSoloMenuOpen(false); } }} value={gbVisualMode}><option value="modern">Moderno</option><option value="classic">Clásico</option><option value="transparent">Transparente</option><option value="solo">Solo juego</option></select></label>
                   <label className="grid gap-1 text-xs font-medium">Color<select aria-label="Console shell color" className="min-h-10 rounded-lg border border-token bg-surface px-2 text-sm" data-testid="console-shell-color" onChange={(event) => setShellColor(event.currentTarget.value)} value={shellColor}>{shellColors.map((color) => <option key={color.id} value={color.id}>{color.label}</option>)}</select></label>
                   <label className="grid gap-1 text-xs font-medium sm:col-span-2">Etiquetas de controles<select aria-label="Etiquetas de controles" className="min-h-10 rounded-lg border border-token bg-surface px-2 text-sm" data-testid="control-label-mode" onChange={(event) => setControlLabelPreference(event.currentTarget.value)} value={controlLabelMode}><option value="console">Botones de consola</option><option value="keys">Teclas asignadas</option><option value="both">Botones y teclas</option><option value="none">Sin etiquetas</option></select></label>
                   {gbVisualMode === "transparent" && <label className="grid gap-1 text-xs font-medium sm:col-span-2">Opacidad de controles<input aria-label="Control opacity" className="w-full accent-[var(--accent)]" max="100" min="20" onChange={(event) => updateSkinControlsPreference({ opacity: Number(event.currentTarget.value) / 100 })} type="range" value={(() => { try { const value: unknown = JSON.parse(window.localStorage.getItem(skinControlsKey) ?? "null"); return value && typeof value === "object" && "opacity" in value && typeof value.opacity === "number" ? Math.round(value.opacity * 100) : 68; } catch { return 68; } })()} /></label>}

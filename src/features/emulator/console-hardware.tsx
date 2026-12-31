@@ -314,7 +314,8 @@ function ClassicGameBoyVector({ portrait, playerActive }: { portrait: boolean; p
   </>;
 }
 
-function GameBoySkin({ mode, portrait, layoutProfile, shellColor, screen, actions, bindings, onAction, playerActive, pressed, touchOpen, preferenceKey, labelMode }: {
+function GameBoySkin({ consoleId, mode, portrait, layoutProfile, shellColor, screen, actions, bindings, onAction, playerActive, pressed, touchOpen, preferenceKey, labelMode }: {
+  consoleId: "gb" | "gbc";
   mode: "modern" | "classic" | "transparent" | "solo";
   portrait: boolean;
   layoutProfile: "mobilePortrait" | "mobileLandscape" | "tablet" | "desktop";
@@ -371,16 +372,23 @@ function GameBoySkin({ mode, portrait, layoutProfile, shellColor, screen, action
               ? { left: "50%", top: "50%", width: "min(52vw, calc(80dvh * 10 / 9))", height: "auto", transform: "translate(-50%, -50%)" }
               : { left: "50%", top: "50%", width: "min(49vw, calc(80dvh * 10 / 9))", height: "auto", transform: "translate(-50%, -50%)" })
     : mode === "classic" ? portrait ? normalizedRectStyle(GAME_BOY_DMG01_GEOMETRY.screen) : { left: "28.11%", top: "6.97%", width: "43.78%", height: "86.06%" } : undefined;
-  const modernCase = shellColor === "classic" ? "#252a32" : PALETTES.gb[shellColor]?.body ?? PALETTES.gb.classic.body;
-  const modernAccent = shellColor === "yellow" ? "#d5be42" : shellColor === "teal" ? "#45b7ad" : shellColor === "classic" ? "#e14b50" : "#d85a64";
+  const consolePalette = PALETTES[consoleId];
+  const fallbackPalette = consolePalette[Object.keys(consolePalette)[0]];
+  const selectedPalette = consolePalette[shellColor] ?? fallbackPalette;
+  const modernCase = consoleId === "gb"
+    ? shellColor === "classic" ? "#252a32" : PALETTES.gb[shellColor]?.body ?? PALETTES.gb.classic.body
+    : selectedPalette.body;
+  const modernAccent = consoleId === "gb"
+    ? shellColor === "yellow" ? "#d5be42" : shellColor === "teal" ? "#45b7ad" : shellColor === "classic" ? "#e14b50" : "#d85a64"
+    : selectedPalette.highlight;
   const rootStyle: React.CSSProperties = mode === "modern"
     ? { "--modern-case": modernCase, "--modern-accent": modernAccent } as React.CSSProperties
-    : { "--photo-case-color": PALETTES.gb[shellColor]?.body ?? PALETTES.gb.classic.body, aspectRatio: mode === "solo" ? "auto" : mode === "transparent" ? "10 / 9" : portrait ? `${GAME_BOY_DMG01_GEOMETRY.sourceSize.width} / ${GAME_BOY_DMG01_GEOMETRY.sourceSize.height}` : "900 / 416" } as React.CSSProperties;
+    : { "--photo-case-color": consoleId === "gb" ? PALETTES.gb[shellColor]?.body ?? PALETTES.gb.classic.body : selectedPalette.body, aspectRatio: mode === "solo" ? "auto" : mode === "transparent" ? "10 / 9" : portrait ? `${GAME_BOY_DMG01_GEOMETRY.sourceSize.width} / ${GAME_BOY_DMG01_GEOMETRY.sourceSize.height}` : "900 / 416" } as React.CSSProperties;
   return <>
-    <div className={rootClass} data-console-shell={mode === "solo" ? "solo" : "gb"} data-shell-color={shellColor} data-visual-mode={mode} data-skin={mode === "modern" ? PIXZER_GB_MODERN_SKIN.id : undefined} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"} style={rootStyle}>
+    <div className={rootClass} data-console-shell={mode === "solo" ? "solo" : consoleId} data-shell-color={shellColor} data-visual-mode={mode} data-skin={mode === "modern" ? PIXZER_GB_MODERN_SKIN.id : undefined} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"} style={rootStyle}>
       <div className={styles.skinStage} data-skin-stage={mode} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"}>
       {mode === "classic" && <ClassicGameBoyVector portrait={portrait} playerActive={playerActive} />}
-      <div className={screenClass} data-console-screen="gb" style={screenStyle}>{screen}</div>
+      <div className={screenClass} data-console-screen={consoleId} style={screenStyle}>{screen}</div>
       <div className={`${styles.gbSkinControls} ${mode === "modern" ? styles.modernControls : mode === "transparent" ? styles.transparentOverlay : mode === "classic" ? styles.photoControlsLayer : ""}`} aria-label="Game Boy controls" data-controls-visible={mode !== "solo" && !controlsVisible ? "false" : "true"} style={mode === "transparent" ? { opacity } : undefined}>
         {mode === "modern" && <><span className={styles.modernDpadPosition} style={positionStyle(layout.dpad.visual)}><DirectionalPad bindings={bindings} onInput={onAction} pressed={pressed} variant="modern" labelMode={labelMode}/></span><div className={styles.modernActionButtons}>{["b", "a", "select", "start"].map(modernAction)}</div></>}
         {mode === "classic" && <><div className={styles.photoDpad} style={normalizedRectStyle(portrait ? GAME_BOY_DMG01_GEOMETRY.dpad : PIXZER_GB_MODERN_SKIN.viewports!.mobileLandscape!.dpad.visual)}><DirectionalPad bindings={bindings} onInput={onAction} pressed={pressed} variant="classic" labelMode={labelMode}/></div>{photoAction("b")}{photoAction("a")}{photoAction("select")}{photoAction("start")}</>}
@@ -415,10 +423,10 @@ export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false
     style: cssVars,
   };
 
-  if (consoleId === "gb") {
+  if (consoleId === "gb" || consoleId === "gbc") {
     const mode: "modern" | "classic" | "transparent" | "solo" = visualMode === "solo" ? "solo" : visualMode === "classic" ? "classic" : visualMode === "transparent" ? "transparent" : "modern";
     const portraitLayout = viewportLayout === "mobilePortrait" || (viewportLayout === "tablet" && typeof window !== "undefined" && window.innerHeight >= window.innerWidth);
-    return <GameBoySkin mode={mode} portrait={portraitLayout} layoutProfile={viewportLayout} shellColor={shellColor} screen={screen} actions={actions} bindings={bindings} onAction={onAction} playerActive={playerActive} pressed={visualPressedActions} touchOpen={touchOpen} preferenceKey={transparencyPreferenceKey} labelMode={controlLabelMode} />;
+    return <GameBoySkin consoleId={consoleId} mode={mode} portrait={portraitLayout} layoutProfile={viewportLayout} shellColor={shellColor} screen={screen} actions={actions} bindings={bindings} onAction={onAction} playerActive={playerActive} pressed={visualPressedActions} touchOpen={touchOpen} preferenceKey={transparencyPreferenceKey} labelMode={controlLabelMode} />;
   }
 
   if (consoleId === "n64") {
@@ -447,18 +455,11 @@ export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false
     <>
     <div {...shellProps}>
       {!solo && <ConsoleArtwork consoleId={consoleId} />}
-      {consoleId === "gbc" && <div className={styles.gbcTop}><span className={styles.battery}><i /></span></div>}
       {(consoleId === "gba" || consoleId === "nds") && <div className={styles.brand}>{consoleId === "gba" ? "pixzer" : "pixzer Â· player"}</div>}
       <div className={styles.screenBezel} data-console-screen={consoleId}>
         <div className={`${styles.screenContent} ${consoleId === "nds" ? styles.dsScreen : consoleId === "gba" ? styles.gbaScreen : ""}`}>{screen}</div>
       </div>
       {!solo && <>
-        {consoleId === "gbc" && <>
-          <div className={styles.gbcDpad}><LegacyDPad bindings={bindings} onInput={onAction} /></div>
-          <div className={styles.gbcFace}>{button("b", "gbcFace")}{button("a", "gbcFace")}</div>
-          <div className={styles.gbcUtility}>{button("select", "utility")}{button("start", "utility")}</div>
-          <Speaker count={7} />
-        </>}
         {consoleId === "gba" && <>
           <div className={styles.gbaShoulders}><Shoulder id="l" actions={actions} bindings={bindings} onInput={onAction} /><Shoulder id="r" actions={actions} bindings={bindings} onInput={onAction} /></div>
           <div className={styles.gbaDpad}><LegacyDPad bindings={bindings} onInput={onAction} /></div>
@@ -479,7 +480,7 @@ export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false
     {solo && touchOpen && <div className={`${styles.touchPanel} ${styles.touchPanelPortable}`} aria-label="Touch controls">
       <LegacyDPad bindings={bindings} onInput={onAction} />
       <div className={styles.touchActions}>
-        {(consoleId === "gbc" ? ["b", "a", "select", "start"] : consoleId === "gba" ? ["b", "a", "l", "r", "select", "start"] : ["y", "x", "b", "a", "l", "r", "select", "start"]).map((id) => <ActionButton id={id} actions={actions} bindings={bindings} onInput={onAction} variant={id === "select" || id === "start" ? "utility" : id === "l" || id === "r" ? "shoulder" : consoleId === "gbc" ? "gbcFace" : consoleId === "gba" ? "gbaFace" : "dsFace"} key={id}/>)}
+        {(consoleId === "gba" ? ["b", "a", "l", "r", "select", "start"] : ["y", "x", "b", "a", "l", "r", "select", "start"]).map((id) => <ActionButton id={id} actions={actions} bindings={bindings} onInput={onAction} variant={id === "select" || id === "start" ? "utility" : id === "l" || id === "r" ? "shoulder" : consoleId === "gba" ? "gbaFace" : "dsFace"} key={id}/>)}
       </div>
       {consoleId === "gba" && <div className={styles.touchShoulders}>{["l", "r"].map((id) => <Shoulder id={id} actions={actions} bindings={bindings} onInput={onAction} key={id}/>)}</div>}
     </div>}
