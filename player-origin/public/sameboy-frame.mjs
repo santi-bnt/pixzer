@@ -6,11 +6,12 @@ const audioElementTestButton = document.querySelector("#audio-element-test");
 const audioTestStatus = document.querySelector("#audio-test-status");
 const parentOrigin = document.referrer ? new URL(document.referrer).origin : "";
 const validNonce = (value) => typeof value === "string" && /^[a-f0-9-]{36}$/i.test(value);
+const MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS = 5;
 let nonce = "";
 let runtime = null;
 let audioContext = null;
 let audioResumePending = false;
-let audioResumeAttempted = false;
+let automaticAudioResumeAttempts = 0;
 let audioManualAttemptUsed = false;
 let audioResumeFailed = false;
 let paused = false;
@@ -57,7 +58,8 @@ async function measureOperation(name, work) {
 
 function updateAudioButton() {
   const needsResume = Boolean(audioContext && audioContext.state !== "running" && audioContext.state !== "closed");
-  audioButton.hidden = !runtime || !needsResume || !audioResumeFailed || audioManualAttemptUsed;
+  const manualActivationAvailable = audioResumeFailed && automaticAudioResumeAttempts >= MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS && !audioManualAttemptUsed;
+  audioButton.hidden = !runtime || !needsResume || !manualActivationAvailable;
   audioTestButton.hidden = !runtime || !diagnosticsEnabled;
   audioElementTestButton.hidden = !runtime || !diagnosticsEnabled;
   audioButton.disabled = audioResumePending;
@@ -168,18 +170,20 @@ function resumeAudioFromGesture(event, manualActivation = false) {
   const target = event?.target;
   const manual = manualActivation || (target instanceof Node && audioButton.contains(target));
   if (!runtime || audioContext?.state === "running" || audioResumePending) return;
-  if (manual && (!audioResumeFailed || audioManualAttemptUsed)) return;
-  if (audioResumeAttempted && !manual) return;
-  if (audioResumeFailed && !manual) return;
-  audioResumeAttempted = true;
-  if (manual) audioManualAttemptUsed = true;
+  if (manual) {
+    if (!audioResumeFailed || automaticAudioResumeAttempts < MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS || audioManualAttemptUsed) return;
+    audioManualAttemptUsed = true;
+  } else {
+    if (automaticAudioResumeAttempts >= MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS) return;
+    automaticAudioResumeAttempts += 1;
+  }
   audioResumeFailed = false;
   try {
     // Keep this call directly inside the trusted iframe gesture handler.
     requestPlaybackAudioSession();
     runtime?.resumeAudio?.();
   } catch {
-    audioResumeFailed = true;
+    audioResumeFailed = automaticAudioResumeAttempts >= MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS;
     updateAudioButton();
   }
 }
@@ -353,11 +357,15 @@ async function start(message) {
         } else if (event === "completed") {
           audioResumePending = false;
           audioResumeFailed = false;
+        } else if (event === "pending") {
+          // A fresh direct touch can retry; the CTA stays hidden until the
+          // bounded automatic attempt budget has been used.
+          audioResumePending = false;
+          audioResumeFailed = automaticAudioResumeAttempts >= MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS;
         } else if (event === "failed") {
           audioResumePending = false;
-          audioResumeFailed = true;
+          audioResumeFailed = automaticAudioResumeAttempts >= MAX_AUTOMATIC_AUDIO_RESUME_ATTEMPTS;
         }
-        // `pending` is only a long-running attempt, not an activation failure.
         updateAudioButton();
       }
       operation(operationName, event, {

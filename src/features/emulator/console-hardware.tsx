@@ -293,8 +293,6 @@ function ClassicGameBoyVector({ portrait, playerActive }: { portrait: boolean; p
       <circle cx="1831" cy="2265" r="91" fill="#733941" stroke="#313136" strokeWidth="23"/>
       <rect x="610" y="2870" width="342" height="116" rx="58" fill="#53575a" stroke="#33363a" strokeWidth="14"/>
       <rect x="955" y="2870" width="342" height="116" rx="58" fill="#53575a" stroke="#33363a" strokeWidth="14"/>
-      <text x="1054" y="1790" textAnchor="middle" fill="#39444b" fontFamily="system-ui,sans-serif" fontSize="88" fontWeight="650" letterSpacing="8">pixzer</text>
-      <text x="1054" y="1880" textAnchor="middle" fill="#5b6267" fontFamily="system-ui,sans-serif" fontSize="38" fontWeight="650" letterSpacing="12">HANDHELD</text>
       <g fill="#51565a" opacity=".8">{Array.from({ length: 16 }, (_, index) => <circle cx={1405 + (index % 4) * 54} cy={3212 + Math.floor(index / 4) * 54} r="13" key={index}/>)}</g>
       <path d="M150 3380h1807" stroke="#ffffff" strokeOpacity=".13" strokeWidth="8"/>
     </svg>
@@ -311,7 +309,6 @@ function ClassicGameBoyVector({ portrait, playerActive }: { portrait: boolean; p
       <circle cx="799" cy="185" r="32" fill="#733941" stroke="#313136" strokeWidth="8"/>
       <rect x="67.5" y="320" width="81" height="35" rx="17.5" fill="#53575a" stroke="#33363a" strokeWidth="4"/>
       <rect x="718" y="320" width="81" height="35" rx="17.5" fill="#53575a" stroke="#33363a" strokeWidth="4"/>
-      <text x="145" y="37" textAnchor="middle" fill="#485158" fontFamily="system-ui,sans-serif" fontSize="12" fontWeight="600" letterSpacing="1.2">pixzer · HANDHELD</text>
     </svg>
     <span aria-hidden="true" className={`${styles.photoPowerLed} ${playerActive ? styles.photoPowerLedOn : ""}`} style={{ left: "7.67%", top: "15.14%", width: "1.11%", height: "2.4%" }} />
   </>;
@@ -384,7 +381,6 @@ function GameBoySkin({ mode, portrait, layoutProfile, shellColor, screen, action
       <div className={styles.skinStage} data-skin-stage={mode} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"}>
       {mode === "classic" && <ClassicGameBoyVector portrait={portrait} playerActive={playerActive} />}
       <div className={screenClass} data-console-screen="gb" style={screenStyle}>{screen}</div>
-      <div className={`${styles.modernMark} ${mode !== "modern" ? styles.gbSkinHidden : ""}`} aria-hidden="true"><span>pixzer</span><i>GAME BOY</i></div>
       <div className={`${styles.gbSkinControls} ${mode === "modern" ? styles.modernControls : mode === "transparent" ? styles.transparentOverlay : mode === "classic" ? styles.photoControlsLayer : ""}`} aria-label="Game Boy controls" data-controls-visible={mode !== "solo" && !controlsVisible ? "false" : "true"} style={mode === "transparent" ? { opacity } : undefined}>
         {mode === "modern" && <><span className={styles.modernDpadPosition} style={positionStyle(layout.dpad.visual)}><DirectionalPad bindings={bindings} onInput={onAction} pressed={pressed} variant="modern" labelMode={labelMode}/></span><div className={styles.modernActionButtons}>{["b", "a", "select", "start"].map(modernAction)}</div></>}
         {mode === "classic" && <><div className={styles.photoDpad} style={normalizedRectStyle(portrait ? GAME_BOY_DMG01_GEOMETRY.dpad : PIXZER_GB_MODERN_SKIN.viewports!.mobileLandscape!.dpad.visual)}><DirectionalPad bindings={bindings} onInput={onAction} pressed={pressed} variant="classic" labelMode={labelMode}/></div>{photoAction("b")}{photoAction("a")}{photoAction("select")}{photoAction("start")}</>}
@@ -451,7 +447,7 @@ export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false
     <>
     <div {...shellProps}>
       {!solo && <ConsoleArtwork consoleId={consoleId} />}
-      {consoleId === "gbc" && <div className={styles.gbcTop}><span className={styles.battery}><i /></span><span className={styles.brand}>pixzer</span></div>}
+      {consoleId === "gbc" && <div className={styles.gbcTop}><span className={styles.battery}><i /></span></div>}
       {(consoleId === "gba" || consoleId === "nds") && <div className={styles.brand}>{consoleId === "gba" ? "pixzer" : "pixzer Â· player"}</div>}
       <div className={styles.screenBezel} data-console-screen={consoleId}>
         <div className={`${styles.screenContent} ${consoleId === "nds" ? styles.dsScreen : consoleId === "gba" ? styles.gbaScreen : ""}`}>{screen}</div>
