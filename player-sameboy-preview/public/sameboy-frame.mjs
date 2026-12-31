@@ -346,6 +346,10 @@ async function start(message) {
     },
   }));
   updateAudioButton();
+  // Try delegated autoplay once after creating the core. This is best-effort:
+  // it never gates ROM loading or frame execution; Safari can still require
+  // the visible in-frame Enable sound fallback for a cross-origin player.
+  if (audioContext && audioContext.state !== "running") void runtime.resumeAudio();
   audioTestButton.addEventListener("pointerdown", (event) => {
     if (!diagnosticsEnabled) return;
     event.preventDefault();

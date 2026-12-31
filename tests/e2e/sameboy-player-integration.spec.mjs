@@ -29,8 +29,21 @@ test("a pending iOS-style audio resume does not block SameBoy launch or frames",
   const rom = await readFile(path.resolve("artifacts/sameboy-build/game2048/source/2048.gb"));
   await page.addInitScript(() => {
     window.__sameBoyAudioEvents = [];
+    window.__sameBoyGestureAudioPlays = [];
     window.addEventListener("message", (event) => {
       if (event.data?.type === "diagnostic" && event.data?.code === "operation") window.__sameBoyAudioEvents.push(event.data);
+    });
+    Object.defineProperty(window, "Audio", {
+      configurable: true,
+      value: class extends EventTarget {
+        src = "";
+        preload = "";
+        volume = 1;
+        play() { window.__sameBoyGestureAudioPlays.push({ active: navigator.userActivation.isActive, src: this.src, volume: this.volume }); return Promise.resolve(); }
+        pause() {}
+        removeAttribute(name) { if (name === "src") this.src = ""; }
+        load() {}
+      },
     });
     Object.defineProperty(window, "AudioContext", {
       configurable: true,
@@ -53,6 +66,9 @@ test("a pending iOS-style audio resume does not block SameBoy launch or frames",
   });
   await page.goto("/dev-test/emulator-controls?console=gb&pixzerSameBoyDiag=1");
   await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__sameBoyGestureAudioPlays.length)).toBe(1);
+  expect(await page.evaluate(() => window.__sameBoyGestureAudioPlays[0])).toMatchObject({ active: true, volume: 1 });
+  expect(await page.evaluate(() => window.__sameBoyGestureAudioPlays[0].src.startsWith("blob:"))).toBe(true);
   const iframe = page.locator('iframe[src$="sameboy-frame.html"]');
   await expect(iframe).toBeVisible();
   expect(await iframe.getAttribute("allow")).toContain("autoplay");
@@ -64,7 +80,6 @@ test("a pending iOS-style audio resume does not block SameBoy launch or frames",
   const audioButton = frame.locator("#audio-enable");
   await expect(audioButton).toBeVisible();
   expect(await frame.evaluate(() => window.__sameBoyAudioContextCreates)).toBe(1);
-  await audioButton.click();
   await expect.poll(() => frame.evaluate(() => window.__sameBoyAudioContext?.resumeCalls)).toBe(1);
   await expect.poll(() => page.evaluate(() => window.__sameBoyAudioEvents.some((event) => event.operation === "audio-resume" && event.operationEvent === "pending")), { timeout: 6_000 }).toBe(true);
   const retrySound = frame.getByRole("button", { name: "Retry sound" });
@@ -180,6 +195,8 @@ test("Game Boy direct SameBoy engine runs through the isolated pixzer frame and 
   const frame = page.frame({ url: /sameboy-frame\.html/ });
   expect(frame).toBeTruthy();
   await frame?.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
+  await expect(frame?.locator("#audio-test")).toBeHidden();
+  await expect(frame?.locator("#audio-element-test")).toBeHidden();
   const screen = page.frameLocator('iframe[src$="sameboy-frame.html"]').locator("#screen");
   const hash = async () => createHash("sha256").update(await screen.screenshot()).digest("hex");
   // The built-in licensed boot ROM animates for several seconds. Wait for that

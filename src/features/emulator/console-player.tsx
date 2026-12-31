@@ -244,6 +244,59 @@ function safeMediaErrorName(error: unknown): string | null {
   const name = error && typeof error === "object" && "name" in error && typeof error.name === "string" ? error.name : null;
   return name && ["NotAllowedError", "NotSupportedError", "AbortError", "SecurityError", "EncodingError"].includes(name) ? name : name ? "MediaError" : null;
 }
+
+function createSilentGestureWav(): Blob {
+  const sampleRate = 48_000;
+  const sampleCount = 4_800;
+  const dataBytes = sampleCount * 2;
+  const bytes = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(bytes);
+  const writeText = (offset: number, value: string) => {
+    for (let index = 0; index < value.length; index += 1) view.setUint8(offset + index, value.charCodeAt(index));
+  };
+  writeText(0, "RIFF"); view.setUint32(4, 36 + dataBytes, true); writeText(8, "WAVE");
+  writeText(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); writeText(36, "data"); view.setUint32(40, dataBytes, true);
+  return new Blob([bytes], { type: "audio/wav" });
+}
+
+function prepareSameBoyAudioFromPlayGesture() {
+  // Match the proven HTMLAudioElement path without emitting a diagnostic tone.
+  try {
+    const audioSession = Reflect.get(navigator, "audioSession");
+    if (audioSession && typeof audioSession === "object") {
+      try { Reflect.set(audioSession, "type", "playback"); } catch { /* Optional Safari API. */ }
+    }
+    const audio = new Audio();
+    const objectUrl = URL.createObjectURL(createSilentGestureWav());
+    audio.preload = "auto";
+    audio.volume = 1;
+    audio.src = objectUrl;
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      URL.revokeObjectURL(objectUrl);
+    };
+    audio.addEventListener("ended", cleanup, { once: true });
+    let playback: Promise<void>;
+    try {
+      // This runs synchronously in the Play click handler; do not await it.
+      playback = audio.play();
+    } catch {
+      cleanup();
+      return;
+    }
+    void playback.then(() => window.setTimeout(cleanup, 250), cleanup);
+    window.setTimeout(cleanup, 1_500);
+  } catch {
+    // Audio is optional and never delays the authenticated ROM launch.
+  }
+}
 const SAMEBOY_STAGE_LABELS: Record<SameBoyStartupStage, string> = {
   "iframe-loaded": "Carga del iframe",
   "frame-ready": "Recepción del mensaje ready",
@@ -1343,6 +1396,7 @@ export function ConsolePlayer({
       setTechnicalError(`Recorded size: ${sizeBytes} bytes; allowed maximum: ${PLAYER_MAX_ROM_BYTES} bytes.`);
       return;
     }
+    if (directSameBoy) prepareSameBoyAudioFromPlayGesture();
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
