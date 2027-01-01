@@ -54,5 +54,6 @@ export function resolveConsolePlayerOrigin(
   sameBoyOrigin: string,
   appOrigin: string,
 ): string | null;
+export function getConsolePlayerUnavailableMessage(systemName: string): string;
 export const PLAYER_MAX_ROM_BYTES: number;
 export const PLAYER_MAX_SAVE_BYTES: number;

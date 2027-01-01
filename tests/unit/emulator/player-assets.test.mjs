@@ -6,7 +6,10 @@ import {
   playerFrameSourcePolicy,
   resolvePlayerFrameOrigin,
 } from "../../../src/features/emulator/player-frame-policy.mjs";
-import { resolveConsolePlayerOrigin } from "../../../src/features/emulator/console-player-protocol.mjs";
+import {
+  getConsolePlayerUnavailableMessage,
+  resolveConsolePlayerOrigin,
+} from "../../../src/features/emulator/console-player-protocol.mjs";
 
 const root = new URL("../../../player-origin/public/", import.meta.url);
 
@@ -157,10 +160,22 @@ test("SameBoy selects its dedicated origin only for GB/GBC and leaves other cons
   const appOrigin = "https://pixzer.vercel.app";
   assert.equal(resolveConsolePlayerOrigin("gb", "sameboy-direct", emulatorOrigin, sameBoyOrigin, appOrigin), sameBoyOrigin);
   assert.equal(resolveConsolePlayerOrigin("gbc", "sameboy-direct", emulatorOrigin, sameBoyOrigin, appOrigin), sameBoyOrigin);
+  assert.equal(resolveConsolePlayerOrigin("gb", "sameboy-direct", "", sameBoyOrigin, appOrigin), sameBoyOrigin);
+  assert.equal(resolveConsolePlayerOrigin("gbc", "sameboy-direct", "", sameBoyOrigin, appOrigin), sameBoyOrigin);
   assert.equal(resolveConsolePlayerOrigin("gba", "sameboy-direct", emulatorOrigin, sameBoyOrigin, appOrigin), emulatorOrigin);
   assert.equal(resolveConsolePlayerOrigin("nds", "sameboy-direct", emulatorOrigin, sameBoyOrigin, appOrigin), emulatorOrigin);
+  assert.equal(resolveConsolePlayerOrigin("nds", "sameboy-direct", "", sameBoyOrigin, appOrigin), null);
   assert.equal(resolveConsolePlayerOrigin("n64", "emulatorjs", emulatorOrigin, sameBoyOrigin, appOrigin), emulatorOrigin);
   assert.equal(resolveConsolePlayerOrigin("gb", "sameboy-direct", emulatorOrigin, "", appOrigin), emulatorOrigin);
+});
+
+test("unconfigured console players display a precise availability message", () => {
+  for (const systemName of ["Game Boy Advance", "Nintendo DS", "Nintendo 64"]) {
+    assert.equal(
+      getConsolePlayerUnavailableMessage(systemName),
+      `The ${systemName} player is not configured for this environment, so games cannot start here.`,
+    );
+  }
 });
 
 test("both player documents use the exact production and Preview frame-ancestors allowlist", async () => {
