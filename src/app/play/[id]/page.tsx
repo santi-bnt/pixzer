@@ -56,6 +56,7 @@ export default async function PlayerPage({
     >
       <ConsolePlayer
         playerOrigin={process.env.PIXZER_EMULATOR_PLAYER_ORIGIN ?? ""}
+        sameBoyPlayerOrigin={process.env.PIXZER_SAMEBOY_PLAYER_ORIGIN ?? ""}
         gameId={game.id}
         userId={user.id}
         consoleId={game.console}

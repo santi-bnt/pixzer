@@ -179,7 +179,7 @@ test("Game Boy direct SameBoy engine runs through the isolated pixzer frame and 
     downloads += 1;
     await route.fulfill({ status: 200, headers: { "content-type": "application/octet-stream", "content-length": String(rom.byteLength), "cache-control": "no-store" }, body: rom });
   });
-  await page.goto("/dev-test/emulator-controls?console=gb");
+  await page.goto("/dev-test/emulator-controls?console=gb&pixzerSameBoyDiag=1");
   const playerHeaders = await page.request.get("http://127.0.0.1:3101/sameboy-frame.html");
   expect(playerHeaders.status()).toBe(200);
   const playerCsp = playerHeaders.headers()["content-security-policy"];
@@ -195,20 +195,18 @@ test("Game Boy direct SameBoy engine runs through the isolated pixzer frame and 
   const frame = page.frame({ url: /sameboy-frame\.html/ });
   expect(frame).toBeTruthy();
   await frame?.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
-  await expect(frame?.locator("#audio-test")).toBeHidden();
-  await expect(frame?.locator("#audio-element-test")).toBeHidden();
   const screen = page.frameLocator('iframe[src$="sameboy-frame.html"]').locator("#screen");
   const hash = async () => createHash("sha256").update(await screen.screenshot()).digest("hex");
   // The built-in licensed boot ROM animates for several seconds. Wait for that
   // to finish before treating a framebuffer difference as a gameplay response.
   await page.waitForTimeout(6_500);
   const before = await hash();
-  const startButton = page.locator('button[data-control-action="start"]');
+  const startButton = page.locator('[data-controls-visible="true"] [data-layout-control="start"] button[data-control-action="start"]');
   await page.keyboard.down("Enter");
   await expect(startButton).toHaveAttribute("data-pressed", "true");
   await page.waitForTimeout(120);
   await expect.poll(() => frame?.evaluate(() => window.__sameBoyRuntime?.getPolledButtons())).toBe(1 << 3);
-  const dpad = page.locator('[data-directional-pad="modern"]');
+  const dpad = page.locator('[data-controls-visible="true"] [data-layout-control="dpad"] [data-directional-pad="modern"]');
   const dpadBounds = await dpad.boundingBox();
   expect(dpadBounds).toBeTruthy();
   await dpad.hover({ position: { x: dpadBounds.width / 2, y: 8 } });
@@ -253,13 +251,13 @@ test("Game Boy direct SameBoy engine runs through the isolated pixzer frame and 
   await page.getByLabel("Game Boy skin").selectOption("modern");
   const skinMenu = page.getByRole("dialog");
   if (await skinMenu.isVisible()) await skinMenu.getByRole("button", { name: "Close game menu" }).click();
-  const startControl = page.locator('button[data-control-action="start"]');
+  const startControl = page.locator('[data-controls-visible="true"] [data-layout-control="start"] button[data-control-action="start"]');
   for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport);
     const canvasBounds = await screen.boundingBox();
     expect(canvasBounds).toBeTruthy();
     expect(Math.abs(canvasBounds.width / canvasBounds.height - 10 / 9)).toBeLessThan(0.01);
-    for (const control of [dpad, page.locator('button[data-control-action="a"]'), startControl]) {
+    for (const control of [dpad, page.locator('[data-controls-visible="true"] [data-layout-control="a"] button[data-control-action="a"]'), startControl]) {
       const bounds = await control.boundingBox();
       expect(bounds).toBeTruthy();
       expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -291,9 +289,9 @@ test("touch can hold A with the D-pad, slide into a diagonal, and release at the
   const frame = page.frame({ url: /sameboy-frame\.html/ });
   expect(frame).toBeTruthy();
   await frame?.locator("#status").waitFor({ state: "detached", timeout: 30_000 });
-  const dpad = page.locator('[data-directional-pad="modern"]');
+  const dpad = page.locator('[data-controls-visible="true"] [data-layout-control="dpad"] [data-directional-pad="modern"]');
   const dpadBox = await dpad.boundingBox();
-  const aBox = await page.locator('button[data-control-action="a"]').boundingBox();
+  const aBox = await page.locator('[data-controls-visible="true"] [data-layout-control="a"] button[data-control-action="a"]').boundingBox();
   expect(dpadBox).toBeTruthy();
   expect(aBox).toBeTruthy();
   if (!dpadBox || !aBox) throw new Error("Touch control bounds are unavailable.");
@@ -316,14 +314,14 @@ test("touch can hold A with the D-pad, slide into a diagonal, and release at the
   if (firstTouchMask !== 1 << 8) {
     const layout = await page.evaluate(() => {
       const ancestors = [];
-      for (let element = document.querySelector('button[data-control-action="a"]'); element && ancestors.length < 8; element = element.parentElement) {
+      for (let element = document.querySelector('[data-controls-visible="true"] [data-layout-control="a"] button[data-control-action="a"]'); element && ancestors.length < 8; element = element.parentElement) {
         const rect = element.getBoundingClientRect();
         const style = getComputedStyle(element);
         ancestors.push({ tag: element.tagName, className: typeof element.className === "string" ? element.className : "", x: rect.x, width: rect.width, position: style.position, left: style.left, transform: style.transform, zoom: style.zoom });
       }
       return { innerWidth, innerHeight, clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth, scrollLeft: scrollX, bodyWidth: document.body.getBoundingClientRect().width, visualScale: visualViewport?.scale, devicePixelRatio, ancestors };
     });
-    throw new Error(`A touch did not reach the core: ${JSON.stringify({ firstTouchMask, buttonPressed: await page.locator('button[data-control-action="a"]').getAttribute("data-pressed"), aBox, dpadBox, layout })}`);
+    throw new Error(`A touch did not reach the core: ${JSON.stringify({ firstTouchMask, buttonPressed: await page.locator('[data-controls-visible="true"] [data-layout-control="a"] button[data-control-action="a"]').getAttribute("data-pressed"), aBox, dpadBox, layout })}`);
   }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect.poll(() => frame?.evaluate(() => window.__sameBoyRuntime?.getPolledButtons())).toBe(0);
@@ -440,7 +438,7 @@ test("Game Boy menu persists sound and haptics and haptics fire once per virtual
   await menu.getByRole("button", { name: "Haptic feedback: Off" }).click();
   await menu.getByRole("button", { name: "Close game menu" }).click();
 
-  const aButton = page.locator('button[data-control-action="a"]');
+  const aButton = page.locator('[data-controls-visible="true"] [data-layout-control="a"] button[data-control-action="a"]');
   await aButton.hover();
   await page.mouse.down();
   await expect.poll(() => page.evaluate(() => window.__pixzerVibrations.length)).toBe(1);

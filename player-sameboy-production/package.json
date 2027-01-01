@@ -1,0 +1,8 @@
+{
+    "private":  true,
+    "name":  "pixzer-player-origin-sameboy",
+    "version":  "0.1.0",
+    "scripts":  {
+                    "build":  "node verify-bundle.mjs"
+                }
+}

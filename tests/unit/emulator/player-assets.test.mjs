@@ -6,6 +6,7 @@ import {
   playerFrameSourcePolicy,
   resolvePlayerFrameOrigin,
 } from "../../../src/features/emulator/player-frame-policy.mjs";
+import { resolveConsolePlayerOrigin } from "../../../src/features/emulator/console-player-protocol.mjs";
 
 const root = new URL("../../../player-origin/public/", import.meta.url);
 
@@ -46,7 +47,17 @@ test("player assets load only from the dedicated local origin", async () => {
   assert.doesNotMatch(vercelConfig, /script-src[^\n]*https?:/);
 });
 
-test("app frame-src admits the stable player origin and only the dedicated SameBoy origin in Preview", () => {
+test("app frame-src admits the stable player origin and the exact SameBoy origin per environment", () => {
+  const sameBoyProductionOrigin =
+    "https://pixzer-sameboy-player-prod.vercel.app";
+  assert.equal(
+    resolvePlayerFrameOrigin(sameBoyProductionOrigin, "production", "production"),
+    sameBoyProductionOrigin,
+  );
+  assert.equal(
+    resolvePlayerFrameOrigin(sameBoyProductionOrigin, "production", "preview"),
+    null,
+  );
   assert.equal(
     resolvePlayerFrameOrigin("https://pixzer-player-origin.vercel.app", "production"),
     "https://pixzer-player-origin.vercel.app",
@@ -99,10 +110,57 @@ test("app frame-src admits the stable player origin and only the dedicated SameB
     "frame-src 'self' https://pixzer-player-origin.vercel.app",
   );
   assert.equal(
+    playerFrameSourcePolicy("", "production", "production"),
+    `frame-src 'self' ${sameBoyProductionOrigin}`,
+  );
+  assert.equal(
+    playerFrameSourcePolicy("https://pixzer-player-origin.vercel.app", "production", "production"),
+    `frame-src 'self' https://pixzer-player-origin.vercel.app ${sameBoyProductionOrigin}`,
+  );
+  assert.equal(
     playerFrameSourcePolicy(previewOrigin, "production", "preview"),
     `frame-src 'self' ${previewOrigin}`,
   );
   assert.equal(playerFrameSourcePolicy("", "production"), "frame-src 'self'");
+  assert.equal(
+    playerFrameSourcePolicy(
+      "https://pixzer-player-origin.vercel.app",
+      "production",
+      "production",
+      "https://pixzer-player-origin.vercel.app",
+    ),
+    `frame-src 'self' https://pixzer-player-origin.vercel.app ${sameBoyProductionOrigin}`,
+  );
+  assert.equal(
+    playerFrameSourcePolicy(
+      "https://pixzer-player-origin.vercel.app",
+      "production",
+      "preview",
+      previewOrigin,
+    ),
+    `frame-src 'self' https://pixzer-player-origin.vercel.app ${previewOrigin}`,
+  );
+  assert.equal(
+    playerFrameSourcePolicy(
+      "",
+      "production",
+      "production",
+      previewOrigin,
+    ),
+    `frame-src 'self' ${sameBoyProductionOrigin}`,
+  );
+});
+
+test("SameBoy selects its dedicated origin only for GB/GBC and leaves other consoles on the multi-console origin", () => {
+  const emulatorOrigin = "https://multi-console-player.example.test";
+  const sameBoyOrigin = "https://pixzer-sameboy-player-prod.vercel.app";
+  const appOrigin = "https://pixzer.vercel.app";
+  assert.equal(resolveConsolePlayerOrigin("gb", "sameboy-direct", emulatorOrigin, sameBoyOrigin, appOrigin), sameBoyOrigin);
+  assert.equal(resolveConsolePlayerOrigin("gbc", "sameboy-direct", emulatorOrigin, sameBoyOrigin, appOrigin), sameBoyOrigin);
+  assert.equal(resolveConsolePlayerOrigin("gba", "sameboy-direct", emulatorOrigin, sameBoyOrigin, appOrigin), emulatorOrigin);
+  assert.equal(resolveConsolePlayerOrigin("nds", "sameboy-direct", emulatorOrigin, sameBoyOrigin, appOrigin), emulatorOrigin);
+  assert.equal(resolveConsolePlayerOrigin("n64", "emulatorjs", emulatorOrigin, sameBoyOrigin, appOrigin), emulatorOrigin);
+  assert.equal(resolveConsolePlayerOrigin("gb", "sameboy-direct", emulatorOrigin, "", appOrigin), emulatorOrigin);
 });
 
 test("both player documents use the exact production and Preview frame-ancestors allowlist", async () => {
@@ -137,6 +195,7 @@ test("both player documents use the exact production and Preview frame-ancestors
     text("player-frame.html"),
   ]);
   assert.match(appSource, /source: "\/play\/:path\*"/);
+  assert.match(appSource, /PIXZER_SAMEBOY_PLAYER_ORIGIN/);
   assert.match(parentComponent, /sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"/);
   assert.match(parentComponent, /event\.source !== frameWindow/);
   assert.match(parentComponent, /event\.origin !== playerOrigin/);

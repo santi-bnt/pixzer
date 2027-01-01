@@ -8,4 +8,5 @@ export function playerFrameSourcePolicy(
   configuredOrigin: unknown,
   nodeEnvironment: string | undefined,
   vercelEnvironment?: string | undefined,
+  configuredSameBoyOrigin?: unknown,
 ): string;

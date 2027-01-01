@@ -17,7 +17,7 @@ import {
   PLAYER_MAX_ROM_BYTES,
   PLAYER_MAX_SAVE_BYTES,
   parsePlayerFrameMessage,
-  resolvePlayerOrigin,
+  resolveConsolePlayerOrigin,
 } from "@/features/emulator/console-player-protocol.mjs";
 import { readExactRomBlob } from "@/features/emulator/rom-stream.mjs";
 import { createSaveSlotId } from "@/features/emulator/save-identity.mjs";
@@ -68,6 +68,7 @@ const PLAYER_CORES = coreRegistry as Record<
 
 type Props = {
   playerOrigin: string;
+  sameBoyPlayerOrigin?: string;
   gameId: string;
   userId: string;
   consoleId: ConsoleId;
@@ -407,6 +408,7 @@ function storedError(error: unknown): string {
 
 export function ConsolePlayer({
   playerOrigin: configuredPlayerOrigin,
+  sameBoyPlayerOrigin: configuredSameBoyPlayerOrigin,
   gameId,
   userId,
   consoleId,
@@ -755,11 +757,13 @@ export function ConsolePlayer({
   const modalWasPausedRef = useRef(false);
   const [visualPressedActions, setVisualPressedActions] = useState<ReadonlySet<string>>(new Set());
   const keyCaptureActionRef = useRef(keyCaptureAction);
-  const playerOrigin =
-    resolvePlayerOrigin(
-      configuredPlayerOrigin,
-      typeof window === "undefined" ? "" : window.location.origin,
-    ) ?? "";
+  const playerOrigin = resolveConsolePlayerOrigin(
+    consoleId,
+    engine,
+    configuredPlayerOrigin,
+    configuredSameBoyPlayerOrigin ?? "",
+    typeof window === "undefined" ? "" : window.location.origin,
+  ) ?? "";
   // Keep the logical action list referentially stable. It is captured by the
   // keyboard binding callbacks; rebuilding it on every pressed-state render
   // used to tear down the keyboard effect, whose cleanup released every held

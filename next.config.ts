@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
               process.env.PIXZER_EMULATOR_PLAYER_ORIGIN,
               process.env.NODE_ENV,
               process.env.VERCEL_ENV,
+              process.env.PIXZER_SAMEBOY_PLAYER_ORIGIN,
             ),
           },
         ],

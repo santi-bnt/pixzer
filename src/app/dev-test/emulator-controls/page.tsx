@@ -38,6 +38,7 @@ export default async function EmulatorControlsTestPage({
       <h1 className="player-page-chrome mb-4 text-lg font-semibold">{fixture.title}</h1>
       <ConsolePlayer
         playerOrigin={process.env.PIXZER_EMULATOR_PLAYER_ORIGIN ?? "http://127.0.0.1:3201"}
+        sameBoyPlayerOrigin={process.env.PIXZER_SAMEBOY_PLAYER_ORIGIN ?? ""}
         gameId={fixture.gameId}
         userId="local-controls-test-user"
         consoleId={consoleId}

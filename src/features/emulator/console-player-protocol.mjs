@@ -48,6 +48,20 @@ export function resolvePlayerOrigin(configuredOrigin, appOrigin) {
   }
 }
 
+/** Keep the direct SameBoy iframe origin independent from the multi-console player. */
+export function resolveConsolePlayerOrigin(
+  consoleId,
+  engine,
+  emulatorOrigin,
+  sameBoyOrigin,
+  appOrigin,
+) {
+  const emulatorPlayerOrigin = resolvePlayerOrigin(emulatorOrigin, appOrigin);
+  if (engine !== "sameboy-direct" || (consoleId !== "gb" && consoleId !== "gbc"))
+    return emulatorPlayerOrigin;
+  return resolvePlayerOrigin(sameBoyOrigin, appOrigin) ?? emulatorPlayerOrigin;
+}
+
 /** Validates the narrow message surface exposed by the opaque-origin player frame. */
 export function parsePlayerFrameMessage(value, nonce) {
   if (!isRecord(value) || typeof value.type !== "string") return null;
