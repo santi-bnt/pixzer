@@ -62,6 +62,10 @@ export function resolveConsolePlayerOrigin(
   return resolvePlayerOrigin(sameBoyOrigin, appOrigin) ?? emulatorPlayerOrigin;
 }
 
+export function getConsolePlayerUnavailableMessage(systemName) {
+  return `The ${systemName} player is not configured for this environment, so games cannot start here.`;
+}
+
 /** Validates the narrow message surface exposed by the opaque-origin player frame. */
 export function parsePlayerFrameMessage(value, nonce) {
   if (!isRecord(value) || typeof value.type !== "string") return null;
