@@ -1,11 +1,12 @@
 function usesTestSupabase(env, nodeEnv, vercelEnv) {
+  if (vercelEnv === "production") return false;
+  if (vercelEnv === "preview") return true;
   return (
-    (vercelEnv !== "production" && nodeEnv === "development") ||
-    (vercelEnv !== "production" &&
+    nodeEnv === "development" ||
     Boolean(
       env.NEXT_PUBLIC_PIXZER_TEST_SUPABASE_URL ||
         env.NEXT_PUBLIC_PIXZER_TEST_SUPABASE_PUBLISHABLE_KEY,
-    ))
+    )
   );
 }
 

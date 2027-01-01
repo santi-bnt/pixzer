@@ -80,6 +80,15 @@ Build pixzer, a private, account-based library for users to play games they are 
 
 - Document setup, environment variable purpose, security boundaries, limitations, and external configuration.
 - Distinguish implemented behavior from proposals and planned work. Cite primary service documentation for time-sensitive decisions.
+
+## Mandatory Preview deployment procedure
+
+- Before publishing any Preview, follow [`docs/deployment/PREVIEW-RUNBOOK.md`](docs/deployment/PREVIEW-RUNBOOK.md) and use the existing stable integration branch `codex/sameboy-preview-isolated-20261228` and its documented branch alias for authenticated OAuth, Drive, Picker, and player checks.
+- Never use an ephemeral deployment URL for an OAuth or Drive callback. Preview server actions must canonicalize to Vercel's `VERCEL_BRANCH_URL` before setting session or OAuth cookies.
+- Vercel Preview must select only the named Supabase Test variables. Do not silently fall back to generic/Production Supabase variables.
+- Keep Test credentials and Vercel Preview variables separate from Production. Do not change Production variables, Auth configuration, player origin, protections, or RLS as part of Preview setup.
+- Do not approve a Preview deployment unless the automatic `npm run build` Preview preflight passes. Never suppress, bypass, or reinterpret a critical preflight failure as READY.
+- The preflight checks the stable branch/origins, Supabase Test project and provider, Drive and Picker configuration, migration-backed PostgREST routes, and player CSP. It prints safe names/error codes only, never secret values.
 - Update the roadmap and compatibility status when capabilities change.
 
 ## Definition of done

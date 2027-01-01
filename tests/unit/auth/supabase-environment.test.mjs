@@ -97,6 +97,31 @@ test("Vercel Preview selects the Test secret when branch-scoped Test public conf
   );
 });
 
+test("Vercel Preview always selects only named Test public and server credentials", () => {
+  const previewWithOnlyGenericVariables = {
+    NEXT_PUBLIC_SUPABASE_URL: env.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    SUPABASE_SECRET_KEY: env.SUPABASE_SECRET_KEY,
+  };
+
+  assert.deepEqual(
+    resolveSupabasePublicEnvironment(
+      previewWithOnlyGenericVariables,
+      "production",
+      "preview",
+    ),
+    { url: undefined, publishableKey: undefined },
+  );
+  assert.equal(
+    resolveSupabaseSecretKey(
+      previewWithOnlyGenericVariables,
+      "production",
+      "preview",
+    ),
+    undefined,
+  );
+});
+
 test("privileged Preview client selects the Test secret even when only secret variables are passed", () => {
   const privilegedClientEnvironment = {
     PIXZER_TEST_SUPABASE_SECRET_KEY: env.PIXZER_TEST_SUPABASE_SECRET_KEY,

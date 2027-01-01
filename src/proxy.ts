@@ -1,10 +1,19 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getCanonicalLocalOrigin } from "@/lib/supabase/local-origin.mjs";
+import { getPreviewCanonicalUrl } from "@/lib/supabase/site-origin.mjs";
 import { getSupabasePublicConfig } from "@/lib/supabase/config";
 
 /** Refresh the cookie session before rendering; page authorization still verifies claims itself. */
 export async function proxy(request: NextRequest) {
+  const previewCanonicalUrl = getPreviewCanonicalUrl(
+    request.nextUrl.toString(),
+    process.env,
+  );
+  if (previewCanonicalUrl) {
+    return NextResponse.redirect(previewCanonicalUrl);
+  }
+
   const canonicalLocalOrigin = getCanonicalLocalOrigin(
     request.nextUrl,
     process.env.NEXT_PUBLIC_SITE_URL,

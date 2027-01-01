@@ -5,6 +5,7 @@ import { GOOGLE_DRIVE_FILE_SCOPE } from "@/lib/google-drive/contracts.mjs";
 import { equalOAuthState } from "@/lib/google-drive/oauth-flow.mjs";
 import { decryptRefreshToken, encryptRefreshToken, exchangeDriveCode, fetchDriveAbout, getGoogleDriveConfig, isGoogleDriveSelectedAndEnabled, refreshDriveAccessToken, revokeDriveToken } from "@/lib/google-drive/server";
 import { consumeDriveRateLimit, driveRateLimitResponse } from "@/lib/google-drive/rate-limit";
+import { resolvePixzerSiteOrigin } from "@/lib/supabase/site-origin.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   const user = await getAuthorizedUser();
   const config = getGoogleDriveConfig();
   const siteUrl = config ? new URL(config.redirectUri).origin :
-    (process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://pixzer.vercel.app");
+    (resolvePixzerSiteOrigin(process.env) || "https://pixzer.vercel.app");
   const state = request.nextUrl.searchParams.get("state");
   const expectedState = request.cookies.get("pixzer-drive-oauth-state")?.value ?? null;
   const verifier = request.cookies.get("pixzer-drive-oauth-verifier")?.value;
