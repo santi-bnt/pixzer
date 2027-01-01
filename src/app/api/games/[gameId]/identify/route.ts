@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createPrivilegedSupabaseClient } from "@/lib/supabase/admin";
 import { getAuthorizedUser } from "@/lib/supabase/user";
 import { decryptRefreshToken, driveApiRequest, getGoogleDriveConfig, refreshDriveAccessToken } from "@/lib/google-drive/server";
-import { isOwnedDriveGameMetadata } from "@/lib/google-drive/contracts.mjs";
+import { isOwnedDriveGameMetadata, isOwnedDriveImportMetadata } from "@/lib/google-drive/contracts.mjs";
+import { isImportedDriveObjectKey } from "@/lib/google-drive/import.mjs";
 import { readDriveByteRange } from "@/lib/google-drive/partial-download.mjs";
 import { consumeDriveRateLimit, driveRateLimitResponse } from "@/lib/google-drive/rate-limit";
 import { isJsonRequest, isSameOriginMutation } from "@/lib/r2/route-security";
@@ -39,7 +40,7 @@ export async function POST(request: Request, context: { params: Promise<{ gameId
   if (!admin || !config) return reply({ error: "drive-storage-unavailable" }, 503);
   try {
     const { data: game, error: gameError } = await client.from("games")
-      .select("id,user_id,title,file_name,console,size_bytes,storage_provider,provider_file_id,provider_account_id,provider_checksum,cover_provider,cover_image_id,game_metadata")
+      .select("id,user_id,title,file_name,console,size_bytes,storage_provider,provider_file_id,provider_account_id,provider_checksum,cover_provider,cover_image_id,game_metadata,object_key")
       .eq("id", gameId).eq("user_id", user.id).maybeSingle();
     if (gameError || !game || game.storage_provider !== "google_drive" ||
         typeof game.provider_file_id !== "string" || typeof game.provider_account_id !== "string" ||
@@ -61,10 +62,15 @@ export async function POST(request: Request, context: { params: Promise<{ gameId
     metadataUrl.searchParams.set("fields", "id,name,size,md5Checksum,trashed,appProperties,owners(permissionId),capabilities(canDownload)");
     const metadataResponse = await driveApiRequest(accessToken, metadataUrl.toString());
     const providerMetadata: unknown = await metadataResponse.json().catch(() => null);
-    if (!metadataResponse.ok || !isOwnedDriveGameMetadata(providerMetadata, {
+    const expectedDriveFile = {
       sizeBytes: size, fileName: game.file_name, gameId, permissionId: game.provider_account_id,
       fileId: game.provider_file_id, providerChecksum: game.provider_checksum, requireCanDownload: true,
-    })) return reply({ error: "drive-file-not-confirmed" }, 409);
+    };
+    const imported = isImportedDriveObjectKey(game.object_key, user.id, game.provider_file_id);
+    const metadataMatches = imported
+      ? isOwnedDriveImportMetadata(providerMetadata, expectedDriveFile)
+      : isOwnedDriveGameMetadata(providerMetadata, expectedDriveFile);
+    if (!metadataResponse.ok || !metadataMatches) return reply({ error: "drive-file-not-confirmed" }, 409);
 
     const header = await readDriveByteRange(fetch, accessToken, game.provider_file_id, 0, 0x1ff, size);
     let banner: Uint8Array | null = null;
@@ -80,10 +86,10 @@ export async function POST(request: Request, context: { params: Promise<{ gameId
     // the partial reads. The small ranges are never presented as a full-file hash.
     const finalMetadataResponse = await driveApiRequest(accessToken, metadataUrl.toString());
     const finalProviderMetadata: unknown = await finalMetadataResponse.json().catch(() => null);
-    if (!finalMetadataResponse.ok || !isOwnedDriveGameMetadata(finalProviderMetadata, {
-      sizeBytes: size, fileName: game.file_name, gameId, permissionId: game.provider_account_id,
-      fileId: game.provider_file_id, providerChecksum: game.provider_checksum, requireCanDownload: true,
-    })) return reply({ error: "drive-file-changed-during-identification" }, 409);
+    const finalMetadataMatches = imported
+      ? isOwnedDriveImportMetadata(finalProviderMetadata, expectedDriveFile)
+      : isOwnedDriveGameMetadata(finalProviderMetadata, expectedDriveFile);
+    if (!finalMetadataResponse.ok || !finalMetadataMatches) return reply({ error: "drive-file-changed-during-identification" }, 409);
 
     const parsed = identifyStoredRom(header, game.console, banner);
     if (!parsed) return reply({ error: "unsupported-rom-header" }, 422);

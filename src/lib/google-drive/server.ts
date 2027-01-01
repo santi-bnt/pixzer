@@ -12,6 +12,15 @@ export type GoogleDriveConfig = {
   previousEncryptionKey: string | null;
 };
 
+export type GooglePickerConfig = { apiKey: string; appId: string };
+
+export function getGooglePickerConfig(): GooglePickerConfig | null {
+  const apiKey = process.env.GOOGLE_PICKER_API_KEY?.trim();
+  const appId = process.env.GOOGLE_PICKER_APP_ID?.trim();
+  if (!apiKey || apiKey.length > 256 || !appId || !/^\d{1,24}$/.test(appId)) return null;
+  return { apiKey, appId };
+}
+
 export function isGoogleDriveSelectedAndEnabled(): boolean {
   return (process.env.PIXZER_GAME_STORAGE_PROVIDER ?? "google_drive") === "google_drive" &&
     process.env.PIXZER_GOOGLE_DRIVE_ENABLED === "true";

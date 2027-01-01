@@ -31,3 +31,10 @@ export function isOwnedDriveGameMetadata(value: unknown, expected: {
   providerChecksum?: string | null;
   requireCanDownload?: boolean;
 }): boolean;
+export function isOwnedDriveImportMetadata(value: unknown, expected: {
+  fileId: string;
+  fileName: string;
+  sizeBytes: number;
+  permissionId: string;
+  providerChecksum: string;
+}): boolean;

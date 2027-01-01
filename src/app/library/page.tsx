@@ -5,7 +5,7 @@ import { getUserLibrary } from "@/lib/db/library";
 import { getAuthorizedUser } from "@/lib/supabase/user";
 import { GameLibraryGrid } from "@/features/library/game-library-grid";
 import { DriveStoragePanel } from "@/features/library/drive-storage-panel";
-import { getGoogleDriveConfig, isGoogleDriveSelectedAndEnabled } from "@/lib/google-drive/server";
+import { getGoogleDriveConfig, getGooglePickerConfig, isGoogleDriveSelectedAndEnabled } from "@/lib/google-drive/server";
 import { hasPrivilegedSupabaseConfig } from "@/lib/supabase/admin";
 
 function formatSize(bytes: number): string {
@@ -23,6 +23,7 @@ export default async function LibraryPage({ searchParams }: {
   const driveSelected = (process.env.PIXZER_GAME_STORAGE_PROVIDER ?? "google_drive") === "google_drive";
   const driveEnabled = isGoogleDriveSelectedAndEnabled() &&
     Boolean(getGoogleDriveConfig()) && hasPrivilegedSupabaseConfig();
+  const picker = getGooglePickerConfig();
   const user = await getAuthorizedUser();
   const library = user
     ? await getUserLibrary(user.id)
@@ -51,7 +52,7 @@ export default async function LibraryPage({ searchParams }: {
       </header>
       {driveSelected && (
         <div className="mb-8">
-          <DriveStoragePanel enabled={driveEnabled} oauthResult={driveResult} />
+          <DriveStoragePanel enabled={driveEnabled} oauthResult={driveResult} showImport pickerApiKey={picker?.apiKey ?? null} pickerAppId={picker?.appId ?? null} />
         </div>
       )}
       <div className="mb-8 grid gap-4 sm:grid-cols-3">

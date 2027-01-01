@@ -3,6 +3,7 @@ import { getAuthorizedUser } from "@/lib/supabase/user";
 import { createClient } from "@/lib/supabase/server";
 import { createPrivilegedSupabaseClient } from "@/lib/supabase/admin";
 import { isOwnedDriveGameMetadata } from "@/lib/google-drive/contracts.mjs";
+import { isImportedDriveObjectKey } from "@/lib/google-drive/import.mjs";
 import {
   decryptRefreshToken,
   driveApiRequest,
@@ -43,7 +44,7 @@ export async function POST(
   try {
     const sessionClient = await createClient();
     const { data: game, error: gameError } = await sessionClient.from("games")
-      .select("id, user_id, title, file_name, size_bytes, storage_provider, provider_file_id, provider_account_id, provider_checksum")
+      .select("id, user_id, title, file_name, size_bytes, storage_provider, provider_file_id, provider_account_id, provider_checksum, object_key")
       .eq("id", gameId).eq("user_id", user.id).maybeSingle();
     if (gameError || !game || game.user_id !== user.id) return privateJson({ error: "game-unavailable" }, 404);
     if (game.storage_provider !== "google_drive" || typeof game.provider_file_id !== "string" ||
@@ -54,6 +55,15 @@ export async function POST(
     const rateLimit = await consumeDriveRateLimit(user.id, "drive_delete");
     const rateLimitFailure = driveRateLimitResponse(rateLimit);
     if (rateLimitFailure) return rateLimitFailure;
+
+    if (isImportedDriveObjectKey(game.object_key, user.id, game.provider_file_id)) {
+      const { data: removed, error: removeError } = await admin.from("games").delete()
+        .eq("id", gameId).eq("user_id", user.id).eq("object_key", game.object_key)
+        .eq("provider_account_id", game.provider_account_id).eq("provider_file_id", game.provider_file_id)
+        .select("id").maybeSingle();
+      if (removeError || !removed) return privateJson({ error: "library-record-delete-failed" }, 503);
+      return privateJson({ deleted: true, originalPreserved: true });
+    }
 
     const { data: connection, error: connectionError } = await admin.from("drive_connections")
       .select("drive_permission_id, refresh_token_ciphertext, refresh_token_nonce, refresh_token_tag")
