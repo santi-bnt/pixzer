@@ -236,6 +236,31 @@ select {
   animation: player-launch-enter 220ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
 }
 
+.player-launch-panel[data-error-panel="true"] {
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+}
+
+.player-launch-panel[data-error-panel="true"] .player-launch-details,
+.player-launch-panel[data-error-panel="true"] .player-launch-details > div,
+.player-launch-panel[data-error-panel="true"] p {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@supports not (height: 100dvh) {
+  .player-launch-panel[data-error-panel="true"] {
+    max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .player-active-surface {
   animation: player-active-enter 180ms ease-out both;
 }
@@ -243,6 +268,13 @@ select {
 @media (orientation: landscape) and (max-height: 500px) {
   .player-launch-panel {
     padding: 0.7rem 1rem;
+  }
+
+  .player-launch-panel[data-error-panel="true"] {
+    padding-top: max(0.7rem, env(safe-area-inset-top, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+    padding-bottom: max(0.7rem, env(safe-area-inset-bottom, 0px));
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
   }
 
   .player-launch-nav > a {

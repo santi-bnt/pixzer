@@ -8,6 +8,16 @@ const fixtureDirectory = path.resolve(
 );
 const fixturePath = path.join(fixtureDirectory, "gb-2048.gb");
 
+async function waitForPlayerFrame(page) {
+  const iframe = page.locator("iframe[title]");
+  await expect(iframe).toBeVisible({ timeout: 90_000 });
+  await expect.poll(() => page.frames().some((candidate) => /player-frame\.html/.test(candidate.url())), { timeout: 30_000 }).toBe(true);
+  const frame = page.frame({ url: /player-frame\.html/ });
+  expect(frame).toBeTruthy();
+  await expect(page.frameLocator("iframe[title]").locator("#game canvas")).toBeVisible({ timeout: 90_000 });
+  return frame;
+}
+
 test("real player UI controls, held release, remapping and responsive canvas", async ({ page }, testInfo) => {
   const fixture = await readFile(fixturePath);
   expect(fixture.byteLength).toBe(32_768);
@@ -28,12 +38,9 @@ test("real player UI controls, held release, remapping and responsive canvas", a
     });
   });
   await page.goto("/dev-test/emulator-controls");
-  await expect(page.getByRole("heading", { name: "Local emulator controls check" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2048", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(page.getByText("Game running.", { exact: false })).toBeVisible({ timeout: 90_000 });
-
-  const frame = page.frame({ url: /player-frame\.html/ });
-  expect(frame).toBeTruthy();
+  const frame = await waitForPlayerFrame(page);
   const canvas = frame.locator("#game canvas");
   await expect(canvas).toBeVisible();
   const renderedColorCount = async () => {
@@ -89,10 +96,39 @@ test("real player UI controls, held release, remapping and responsive canvas", a
   const pressAndRelease = async (name, expectedIndex) => {
     const before = (await calls()).length;
     const button = page.getByRole("button", { name: new RegExp(name) }).first();
-    // Use an ordinary fast trusted mouse click. The player must turn it into a
-    // frame-sampleable pulse and deliver both edges to the core.
-    await button.click();
+    // A physical control has a held interval; keep the trusted pointer down
+    // across several core frames before checking the release edge.
+    await button.hover();
+    await page.mouse.down();
     await expect.poll(async () => (await calls()).slice(before).some(([, index, value]) => index === expectedIndex && value === 1)).toBe(true);
+    await page.waitForTimeout(60);
+    await page.mouse.up();
+    await expect.poll(async () => {
+      const recent = (await calls()).slice(before);
+      return recent.some(([, index, value]) => index === expectedIndex && value === 1) && recent.some(([, index, value]) => index === expectedIndex && value === 0);
+    }).toBe(true);
+  };
+  const dpadPoint = async (direction) => {
+    const pad = page.locator('[data-directional-pad="modern"]').first();
+    const rect = await pad.boundingBox();
+    expect(rect).toBeTruthy();
+    const factors = {
+      up: [0.5, 0.12],
+      right: [0.88, 0.5],
+      down: [0.5, 0.88],
+      left: [0.12, 0.5],
+    };
+    const [x, y] = factors[direction];
+    return { x: rect.x + rect.width * x, y: rect.y + rect.height * y };
+  };
+  const pressDpad = async (direction, expectedIndex) => {
+    const before = (await calls()).length;
+    const point = await dpadPoint(direction);
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await expect.poll(async () => (await calls()).slice(before).some(([, index, value]) => index === expectedIndex && value === 1)).toBe(true);
+    await page.waitForTimeout(60);
+    await page.mouse.up();
     await expect.poll(async () => {
       const recent = (await calls()).slice(before);
       return recent.some(([, index, value]) => index === expectedIndex && value === 1) && recent.some(([, index, value]) => index === expectedIndex && value === 0);
@@ -104,20 +140,18 @@ test("real player UI controls, held release, remapping and responsive canvas", a
   await pressAndRelease(/^Start/, 3);
   await expect.poll(renderedFrameSignature).not.toBe(titleScreen);
   const boardBeforeRight = await renderedFrameSignature();
-  await pressAndRelease(/^Move right/, 7);
+  await pressDpad("right", 7);
   await expect.poll(renderedFrameSignature).not.toBe(boardBeforeRight);
   await pressAndRelease(/^Select/, 2);
-  await pressAndRelease(/^Move up/, 4);
-  await pressAndRelease(/^Move down/, 5);
-  await pressAndRelease(/^Move left/, 6);
+  await pressDpad("up", 4);
+  await pressDpad("down", 5);
+  await pressDpad("left", 6);
   await pressAndRelease(/^A,/, 8);
   await pressAndRelease(/^B,/, 0);
 
-  const right = page.getByRole("button", { name: /^Move right/ }).first();
-  const rect = await right.boundingBox();
-  expect(rect).toBeTruthy();
+  const rect = await dpadPoint("right");
   const beforeHold = (await calls()).length;
-  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await page.mouse.move(rect.x, rect.y);
   await page.mouse.down();
   await expect.poll(async () => (await calls()).slice(beforeHold).some(([, index, value]) => index === 7 && value === 1)).toBe(true);
   await page.waitForTimeout(250);
@@ -168,13 +202,16 @@ test("real player UI controls, held release, remapping and responsive canvas", a
     contentType: "application/json",
   });
 
-  await page.getByRole("button", { name: "Configure controls" }).click();
-  const panel = page.getByRole("region", { name: "Configure controls" });
+  await page.getByTestId("immersive-game-menu-toggle").click();
+  await page.getByRole("button", { name: "Configurar controles", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Configure controls" });
   await expect(panel).toBeVisible();
-  const actionButton = panel.getByRole("button", { name: /^A\s/ });
-  await actionButton.click();
+  const actionRow = (name) => panel.locator('div[class*="actionRow"]').filter({ hasText: name }).first();
+  await actionRow("A").getByRole("button", { name: "Edit", exact: true }).click();
   await page.keyboard.press("c");
-  await expect(panel.getByRole("button", { name: /^A\s+C$/ })).toBeVisible();
+  await expect(actionRow("A").locator("kbd")).toHaveText("C");
+  await panel.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(panel).toBeHidden();
   const storageKey = "pixzer:player-controls:local-controls-test-user:gb";
   await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}").a, storageKey)).toBe("KeyC");
 
@@ -188,24 +225,29 @@ test("real player UI controls, held release, remapping and responsive canvas", a
 
   await page.reload();
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(page.getByText("Game running.", { exact: false })).toBeVisible({ timeout: 90_000 });
-  await page.getByRole("button", { name: "Configure controls" }).click();
-  const persistedPanel = page.getByRole("region", { name: "Configure controls" });
-  await expect(persistedPanel.getByRole("button", { name: /^A\s+C$/ })).toBeVisible();
+  await waitForPlayerFrame(page);
+  await page.getByTestId("immersive-game-menu-toggle").click();
+  await page.getByRole("button", { name: "Configurar controles", exact: true }).click();
+  const persistedPanel = page.getByRole("dialog", { name: "Configure controls" });
+  const persistedActionRow = (name) => persistedPanel.locator('div[class*="actionRow"]').filter({ hasText: name }).first();
+  await expect(persistedActionRow("A").locator("kbd")).toHaveText("C");
 
-  const bButton = persistedPanel.getByRole("button", { name: /^B\s/ });
-  await bButton.click();
+  await persistedActionRow("B").getByRole("button", { name: "Edit", exact: true }).click();
   await page.keyboard.press("c");
   await expect(persistedPanel.getByRole("alert")).toContainText("C is already assigned to A");
   await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}").b, storageKey)).toBe("KeyX");
 
   await persistedPanel.getByRole("button", { name: "Restore defaults" }).click();
-  await expect(persistedPanel.getByRole("button", { name: /^A\s+Z$/ })).toBeVisible();
+  await expect(persistedActionRow("A").locator("kbd")).toHaveText("Z");
+  await persistedPanel.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(persistedPanel).toBeHidden();
   await page.reload();
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(page.getByText("Game running.", { exact: false })).toBeVisible({ timeout: 90_000 });
-  await page.getByRole("button", { name: "Configure controls" }).click();
-  const reloadedPanel = page.getByRole("region", { name: "Configure controls" });
-  await expect(reloadedPanel.getByRole("button", { name: /^A\s+Z$/ })).toBeVisible();
+  await waitForPlayerFrame(page);
+  await page.getByTestId("immersive-game-menu-toggle").click();
+  await page.getByRole("button", { name: "Configurar controles", exact: true }).click();
+  const reloadedPanel = page.getByRole("dialog", { name: "Configure controls" });
+  const reloadedActionRow = (name) => reloadedPanel.locator('div[class*="actionRow"]').filter({ hasText: name }).first();
+  await expect(reloadedActionRow("A").locator("kbd")).toHaveText("Z");
   await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}").a, storageKey)).toBe("KeyZ");
 });

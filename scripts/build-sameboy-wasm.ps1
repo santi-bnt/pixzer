@@ -19,6 +19,12 @@ rm -rf /tmp/pixzer-sameboy
 git clone --filter=blob:none --no-checkout https://github.com/LIJI32/SameBoy.git /tmp/pixzer-sameboy
 git -C /tmp/pixzer-sameboy checkout --detach 208ba4afabffab9edde416f2dbb8ae459e34adb8
 test "$(git -C /tmp/pixzer-sameboy rev-parse HEAD)" = "208ba4afabffab9edde416f2dbb8ae459e34adb8"
+# The upstream libretro frontend asks SameBoy for one sample every two CPU
+# clocks (~2.097 MHz). That exceeds browser AudioBuffer rates and our bounded
+# bridge buffer. Ask SameBoy's own APU resampler for standard 48 kHz PCM.
+test "$(grep -c 'GB_set_sample_rate(&gameboy\[i\], GB_get_clock_rate(&gameboy\[i\]) / 2);' /tmp/pixzer-sameboy/libretro/libretro.c)" = 1
+sed -i 's/GB_set_sample_rate(&gameboy\[i\], GB_get_clock_rate(&gameboy\[i\]) \/ 2);/GB_set_sample_rate(\&gameboy[i], 48000);/' /tmp/pixzer-sameboy/libretro/libretro.c
+grep -q 'GB_set_sample_rate(&gameboy\[i\], 48000);' /tmp/pixzer-sameboy/libretro/libretro.c
 emcc --version
 make -C /tmp/pixzer-sameboy bootroms
 make -C /tmp/pixzer-sameboy -j2 libretro CC=emcc platform=emscripten SHARED=-shared
@@ -30,6 +36,10 @@ sha256sum /work/out/sameboy.js /work/out/sameboy.wasm /work/out/sameboy-runtime.
 '@
 
 $containerScript = $containerScript.Replace("/work/out", $containerOutput)
+# PowerShell here-strings are CRLF on Windows. Bash running in the Linux
+# container treats the carriage return at `set -euo pipefail` as part of the
+# option and exits before the pinned source build starts.
+$containerScript = $containerScript.Replace("`r`n", "`n")
 $encodedScript = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($containerScript))
 $dockerCommand = "echo '$encodedScript' | base64 -d | bash"
 docker run --rm --volume "${repoRoot}:/work" --workdir /work --entrypoint bash pixzer-sameboy-builder:emsdk-3.1.64 -lc $dockerCommand

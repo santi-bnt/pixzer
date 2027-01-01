@@ -4,7 +4,8 @@ function usesTestSupabase(env, nodeEnv, vercelEnv) {
     (vercelEnv !== "production" &&
     Boolean(
       env.NEXT_PUBLIC_PIXZER_TEST_SUPABASE_URL ||
-        env.NEXT_PUBLIC_PIXZER_TEST_SUPABASE_PUBLISHABLE_KEY,
+        env.NEXT_PUBLIC_PIXZER_TEST_SUPABASE_PUBLISHABLE_KEY ||
+        env.PIXZER_TEST_SUPABASE_SECRET_KEY,
     ))
   );
 }

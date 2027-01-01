@@ -15,10 +15,10 @@ Source commit, fixed Emscripten image and apt snapshot, RGBDS source, build reci
 Generate the isolated package with:
 
 ```powershell
-./scripts/package-sameboy-player.ps1 -AllowedParentOrigin 'https://<exact-preview-origin>'
+./scripts/package-sameboy-player.ps1 -OutputDirectory 'artifacts/sameboy-build/sameboy-prod-preview-review-final'
 ```
 
-It writes `artifacts/sameboy-build/deploy`, validates the committed runtime hashes, and excludes ROMs, firmware, EmulatorJS, Gambatte, and other cores. Wildcard parent origins are rejected.
+It validates the committed runtime hashes, excludes ROMs, firmware, EmulatorJS, Gambatte, and other cores, and uses the exact Production/authorized-Preview allowlist from `player-origin/allowed-parent-origins.json`. Wildcard parent origins are rejected. Choose a new output directory; the script refuses to overwrite an existing artifact.
 
 For a local review of restoring the existing EmulatorJS route, run:
 
@@ -35,6 +35,7 @@ Read-only checks on 2026-12-28 found:
 - `https://pixzer-player-origin.vercel.app/sameboy-frame.html` returns `200` without an authentication challenge.
 - `https://pixzer-player-origin.vercel.app/player-frame.html` returns `404`.
 - The live SameBoy document's `frame-ancestors` allows only the exact branch Preview `https://pixzer-git-codex-browser-emulator-20261129-santi-bnts-projects.vercel.app`; it does not allow `https://pixzer.vercel.app`.
+- The live JS and WASM match the final reproducible bundle byte-for-byte. The live runtime adapter is 7,003 bytes and also matches the normalized final file; an earlier Windows package had 165 CRLF bytes and a different size/hash despite identical lines. All nine expected SameBoy frame, runtime and license paths return `200`; the EmulatorJS frame remains `404`.
 - The source configuration in this PR declares separate policies for `/player-frame.html` and `/sameboy-frame.html`, allowing only Production `https://pixzer.vercel.app` and that exact Preview.
 - The pixzer app's `/play/:path*` CSP admits only `https://pixzer-player-origin.vercel.app` outside development. Local loopback is allowed only in development.
 

@@ -92,8 +92,6 @@
 .illustratedTint { position: absolute; z-index: 1; inset: 1.5% 1.2%; background: var(--photo-case-color); opacity: .3; mix-blend-mode: color; pointer-events: none; }
 .photoScreen { position: absolute; z-index: 2; left: 23.55%; top: 14.1%; width: 52.9%; height: 28.35%; overflow: hidden; background: #050605; box-shadow: 0 0 0 1px #111, 0 0 0 3px #28272b; }
 .photoScreen iframe { display: block; width: 100%; height: 100%; max-width: none !important; border: 0; image-rendering: pixelated; }
-.photoPowerLed { position: absolute; z-index: 3; left: 14.35%; top: 23.35%; width: 1.7%; aspect-ratio: 1; border-radius: 50%; background: #34312f; box-shadow: inset 0 0 2px #000; pointer-events: none; }
-.photoPowerLedOn { background: #d3312b; box-shadow: 0 0 5px 2px #e54335a8, inset 0 0 2px #fff8; }
 .photoDpad { position: absolute; z-index: 4; left: 9%; top: 69.5%; width: 25.5%; height: 16%; }
 .photoDpadGrid { display: grid; width: 100%; height: 100%; grid-template: repeat(3, 1fr) / repeat(3, 1fr); }
 .photoDpadCell { min-width: 0; min-height: 0; }
@@ -113,7 +111,7 @@
 .photoDmgSolo .gbSkinControls { position:relative; inset:auto; width:100%; }
 .photoDmgSolo .touchPanelPortable { display:flex; }
 .photoDmgTransparent { width:100%; max-width:none; aspect-ratio:auto!important; overflow:visible; background:transparent; box-shadow:none; }
-.photoDmgSolo .dmgPhoto, .photoDmgSolo .illustratedTint, .photoDmgSolo .photoPowerLed, .photoDmgSolo .photoDpad, .photoDmgSolo .photoControl { display: none; }
+.photoDmgSolo .dmgPhoto, .photoDmgSolo .illustratedTint, .photoDmgSolo .photoDpad, .photoDmgSolo .photoControl { display: none; }
 .photoDmgSolo .photoScreen { position: relative; left: auto; top: auto; width: min(100%, 800px); height: auto; aspect-ratio: 10 / 9; margin-inline: auto; overflow: hidden; box-shadow: none; }
 .photoDmgSolo + .touchPanelPortable { display: flex; }
 .gbTop, .gbcTop { z-index: 1; }
@@ -497,8 +495,6 @@
 .photoDmg.photoDmgSolo .skinStage[data-skin-orientation="landscape"] { width:min(100vw,111.1dvh); aspect-ratio:10 / 9; }
 .classicVectorArt { position:absolute; z-index:0; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
 .photoDmg .photoScreen { border:0; border-radius:2px; box-shadow:0 0 0 1px #080a0c,0 0 0 3px #555b61; }
-.photoDmg .photoPowerLed { z-index:3; width:1.7%; aspect-ratio:1; border-radius:50%; background:#282b2e; box-shadow:inset 0 0 3px #000; }
-.photoDmg .photoPowerLedOn { background:#ed443e; box-shadow:0 0 8px 3px #e44335b0,inset 0 0 2px #fff; }
 .photoDmg .directionalCross { opacity:1; }
 .photoDmg .directionalCross path { fill:#202329; stroke:#090b0e; stroke-width:2; filter:none; }
 .photoDmg .directionalCenter { opacity:1; background:#202329; box-shadow:inset 0 1px 1px #fff2; }
@@ -890,6 +886,23 @@
   box-shadow:none !important;
 }
 .directionalCross path,.photoDmg .directionalCross path,.transparentStage .directionalCross path { filter:none !important; }
+.sharedSkinControl { position:absolute; z-index:4; display:flex; min-width:0; min-height:0; touch-action:none; }
+.sharedSkinControl > .controlWrap { width:100%!important; height:100%!important; min-width:0; min-height:0!important; }
+.sharedSkinControl :global(.directionalPad) { position:relative!important; inset:auto!important; width:100%!important; height:100%!important; min-width:0; min-height:0; aspect-ratio:auto; transform:none!important; }
+.sharedSkinControl :global(button) { width:100%!important; height:100%!important; min-height:0!important; margin:0; }
+.modernDevice[data-skin-layout] .sharedSkinControl :global(.directionalPad) { position:relative!important; inset:auto!important; width:100%!important; height:100%!important; aspect-ratio:auto!important; transform:none!important; }
+.controlLayoutEditorLayer { position:absolute; z-index:20; inset:0; pointer-events:none; }
+.controlLayoutReference { position:absolute!important; z-index:0!important; inset:0!important; visibility:hidden!important; pointer-events:none!important; }
+.controlLayoutEditorHandle { position:absolute; display:flex; align-items:flex-start; justify-content:flex-start; border:2px dashed #fff; border-radius:12px; background:#d63c4240; color:#fff; box-shadow:0 0 0 1px #1118; pointer-events:auto; touch-action:none; }
+.controlLayoutEditorLabel { position:absolute; left:3px; top:3px; border-radius:5px; background:#101216dd; padding:2px 5px; font:700 10px/1.2 system-ui,sans-serif; pointer-events:none; }
+.controlLayoutResizeHandle { position:absolute; right:-7px; bottom:-7px; display:grid; width:25px; height:25px; place-items:center; border:2px solid white; border-radius:50%; background:#d63c42; color:white; font:700 15px/1 system-ui,sans-serif; box-shadow:0 2px 6px #0009; }
+.photoClassicSkin .sharedSkinControl .button_modernFace { border-color:#34363b; background:#78343e; box-shadow:inset 0 2px 3px #ffffff48,0 3px 6px #0009; }
+.photoClassicSkin .sharedSkinControl .button_modernUtility { border-color:#73777b; background:#4d5156; color:#e3e4e2; box-shadow:inset 0 1px 2px #ffffff30,0 2px 4px #0008; }
+.photoClassicSkin .modernDisplayFrame { box-sizing:border-box; border:8px solid #111317; border-radius:9px; background:#050605; box-shadow:inset 0 0 0 1px #5c6269; }
+.transparentSkin .sharedSkinControl .button_modernFace { border-color:#ffffffcf; background:#dc3c47d9; box-shadow:0 1px 5px #0006; }
+.transparentSkin .sharedSkinControl .button_modernUtility { border-color:#ffffffb8; background:#ffffff30; color:#fff; box-shadow:0 1px 5px #0006; }
+.transparentSkin .sharedSkinControl .directionalCross path { fill:#ffffffd9; stroke:#ffffffd0; }
+.transparentSkin .sharedSkinControl .directionalArm { color:#24262b; }
 
 /* The SVG artwork moves as one physical piece; its parent remains the fixed hitbox. */
 .directionalArtwork { position:absolute; inset:0; display:block; transform-origin:50% 50%; transform-style:preserve-3d; pointer-events:none; transition:transform 82ms cubic-bezier(.2,.75,.25,1); }

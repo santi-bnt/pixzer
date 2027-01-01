@@ -45,6 +45,27 @@ test("ConsolePlayer input cleanup and control settings do not render-loop under 
   const framebuffer = page.frameLocator('iframe[title]').locator("#game canvas");
   await expect(framebuffer).toBeVisible();
   const framebufferHash = async () => createHash("sha256").update(await framebuffer.screenshot()).digest("hex");
+  const framebufferColorCount = async () => {
+    const screenshot = await framebuffer.screenshot({ type: "png" });
+    return frame.evaluate(async (encodedScreenshot) => {
+      const binary = atob(encodedScreenshot);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1)
+        bytes[index] = binary.charCodeAt(index);
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const sample = new OffscreenCanvas(24, 24);
+      const context = sample.getContext("2d", { willReadFrequently: true });
+      if (!context) return 0;
+      context.drawImage(bitmap, 0, 0, sample.width, sample.height);
+      bitmap.close();
+      const pixels = context.getImageData(0, 0, sample.width, sample.height).data;
+      const colors = new Set();
+      for (let index = 0; index < pixels.length; index += 4)
+        colors.add(`${pixels[index]},${pixels[index + 1]},${pixels[index + 2]},${pixels[index + 3]}`);
+      return colors.size;
+    }, screenshot.toString("base64"));
+  };
+  await expect.poll(framebufferColorCount, { timeout: 30_000 }).toBeGreaterThan(1);
   const titleScreen = await framebufferHash();
   await page.keyboard.down("Enter");
   await page.waitForTimeout(400);
@@ -95,15 +116,20 @@ test("ConsolePlayer input cleanup and control settings do not render-loop under 
   await expect.poll(() => frame.evaluate(() => window.__inputRegressionCalls.filter(([, index, value]) => index === 4 && value === 0).length)).toBe(1);
   await cdp.detach();
 
-  await expect(page.locator('[data-keyboard-input-surface="true"]')).toBeVisible();
+  // In the immersive player this section is an input/focus owner while its
+  // visual children are positioned independently, so its own box can be zero
+  // sized even though the canvas and controls are visible. Assert the input
+  // surface state rather than the wrapper's layout box.
+  const inputSurface = page.locator('section[aria-label^="Game Boy player:"]');
+  await expect(inputSurface).toHaveAttribute("data-keyboard-input-surface", "true");
   await page.evaluate(() => {
     const gamepad = { connected: true, index: 0, id: "render-regression-gamepad", mapping: "standard", timestamp: 0, buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })), axes: [0, 0] };
     Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [gamepad] });
   });
   await page.waitForTimeout(300);
-  const renderCountBeforeIdleGamepad = Number(await page.locator("section[data-keyboard-input-surface=\"true\"]").getAttribute("data-player-render-count"));
+  const renderCountBeforeIdleGamepad = Number(await inputSurface.getAttribute("data-player-render-count"));
   await page.waitForTimeout(500);
-  const renderCountAfterIdleGamepad = Number(await page.locator("section[data-keyboard-input-surface=\"true\"]").getAttribute("data-player-render-count"));
+  const renderCountAfterIdleGamepad = Number(await inputSurface.getAttribute("data-player-render-count"));
   expect(renderCountAfterIdleGamepad).toBe(renderCountBeforeIdleGamepad);
 
   await page.keyboard.down("ArrowUp");

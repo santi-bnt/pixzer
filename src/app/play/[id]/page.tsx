@@ -56,6 +56,7 @@ export default async function PlayerPage({
     >
       <ConsolePlayer
         playerOrigin={process.env.PIXZER_EMULATOR_PLAYER_ORIGIN ?? ""}
+        sameBoyPlayerOrigin={process.env.PIXZER_SAMEBOY_PLAYER_ORIGIN ?? ""}
         gameId={game.id}
         userId={user.id}
         consoleId={game.console}
@@ -64,6 +65,7 @@ export default async function PlayerPage({
         sizeBytes={game.sizeBytes}
         coverImageId={game.coverImageId}
         engine={process.env.PIXZER_GB_ENGINE === "sameboy-direct" ? "sameboy-direct" : "emulatorjs"}
+        sameBoyDiagnosticsAllowed={process.env.VERCEL_ENV === "preview"}
       />
     </AppShell>
   );

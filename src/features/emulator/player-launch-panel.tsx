@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { useState } from "react";
 import type { ConsoleId } from "@/features/player/contracts";
 import {
   formatPlayerFileSize,
@@ -25,6 +26,7 @@ type PlayerLaunchPanelProps = {
   progress: number;
   error: string | null;
   technicalError: string | null;
+  sameBoyDiagnostic: { lastCompletedStage: string; elapsedMs: number; failedStage?: string; internalError?: string; events: { label: string; event: string; elapsedMs: number; durationMs?: number; internalError?: string }[] } | null;
   notice: string | null;
   saveBusy: boolean;
   storageOk: boolean;
@@ -45,6 +47,7 @@ export function PlayerLaunchPanel({
   progress,
   error,
   technicalError,
+  sameBoyDiagnostic,
   notice,
   saveBusy,
   storageOk,
@@ -52,16 +55,51 @@ export function PlayerLaunchPanel({
   playDisabled,
   onPlay,
 }: PlayerLaunchPanelProps) {
+  const [copyMessage, setCopyMessage] = useState<string | null>(null);
   const status = getPlayerLaunchCopy(phase);
   const isBusy = ["downloading", "verifying", "launching", "loading"].includes(phase);
   const coverSrc = coverImageId
     ? `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/${coverImageId}.jpg`
     : consoleArtwork[consoleId];
 
+  async function copyDiagnostics() {
+    const diagnosticLines = [
+      "pixzer emulator diagnostics",
+      `Phase: ${phase}`,
+      technicalError ? `Technical detail: ${technicalError}` : null,
+      sameBoyDiagnostic ? `Last completed stage: ${sameBoyDiagnostic.lastCompletedStage}` : null,
+      sameBoyDiagnostic ? `Elapsed: ${sameBoyDiagnostic.elapsedMs} ms` : null,
+      sameBoyDiagnostic?.failedStage ? `Failed stage: ${sameBoyDiagnostic.failedStage}` : null,
+      sameBoyDiagnostic?.internalError ? `Internal error: ${sameBoyDiagnostic.internalError}` : null,
+      ...(sameBoyDiagnostic?.events.map((event) => `${event.label}: ${event.event} at ${event.elapsedMs} ms${event.durationMs === undefined ? "" : ` (${event.durationMs} ms)`}${event.internalError ? `; ${event.internalError}` : ""}`) ?? []),
+    ].filter((line): line is string => line !== null);
+    const text = diagnosticLines.join("\n");
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard-api-unavailable");
+      await navigator.clipboard.writeText(text);
+      setCopyMessage("Diagnostics copied.");
+    } catch {
+      const field = document.createElement("textarea");
+      field.value = text;
+      field.readOnly = true;
+      field.setAttribute("aria-hidden", "true");
+      field.style.position = "fixed";
+      field.style.inset = "0 auto auto 0";
+      field.style.opacity = "0";
+      document.body.append(field);
+      field.focus();
+      field.select();
+      const copied = document.execCommand("copy");
+      field.remove();
+      setCopyMessage(copied ? "Diagnostics copied." : "Select the diagnostic text and copy it.");
+    }
+  }
+
   return (
     <section
       aria-labelledby="console-player-heading"
       className="player-launch-panel relative isolate mx-auto w-full max-w-5xl overflow-hidden rounded-3xl border border-token bg-surface p-4 shadow-lg sm:p-6 lg:p-7"
+      data-error-panel={phase === "error" ? "true" : undefined}
       data-testid="player-launch-panel"
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_85%_0%,var(--accent-soft),transparent_48%)]" />
@@ -116,7 +154,7 @@ export function PlayerLaunchPanel({
           <p className="text-base font-semibold text-text">{status.title}</p>
           <p className="mt-1 max-w-2xl text-sm leading-5 text-muted">{status.detail}</p>
           {error && (
-            <p className="mt-3 rounded-xl border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] px-3 py-2.5 text-sm font-medium text-text">
+            <p className="mt-3 select-text rounded-xl border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] px-3 py-2.5 text-sm font-medium text-text">
               {error}
             </p>
           )}
@@ -130,6 +168,7 @@ export function PlayerLaunchPanel({
           )}
         </div>
 
+        <div className="grid gap-2 sm:min-w-36">
         <button
           className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent px-6 text-sm font-semibold text-[var(--accent-contrast)] shadow-md transition-[transform,background-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:bg-[var(--accent-hover)] hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-65 sm:min-w-36 sm:w-auto"
           disabled={playDisabled}
@@ -147,6 +186,14 @@ export function PlayerLaunchPanel({
                   ? "Try again"
                   : "Play"}
         </button>
+          {phase === "error" && <button
+            aria-label="Copy diagnostics"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-token px-4 text-sm font-semibold text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+            onClick={() => void copyDiagnostics()}
+            type="button"
+          >Copy diagnostics</button>}
+          {copyMessage && <p className="text-center text-xs text-muted" role="status">{copyMessage}</p>}
+        </div>
       </div>
 
       {isBusy && (
@@ -169,12 +216,23 @@ export function PlayerLaunchPanel({
           <span>Technical details</span>
           <span aria-hidden="true" className="text-accent transition-transform group-open:rotate-180">⌄</span>
         </summary>
-        <div className="space-y-2 border-t border-token py-3 text-xs leading-5 text-muted">
+        <div className="select-text space-y-2 border-t border-token py-3 text-xs leading-5 text-muted">
           <p>Core: {coreName}. ROM size: {formatPlayerFileSize(sizeBytes)}.</p>
           <p>Player origin: {playerOriginConfigured ? "configured" : "not configured for this Preview"}.</p>
           <p>Storage: authenticated Google Drive download; saves stay in this browser’s local account partition.</p>
           <p className="break-all">Source file: {fileName}</p>
           {technicalError && <p className="rounded-lg bg-surface px-2.5 py-2 font-mono text-[11px] text-text">{technicalError}</p>}
+          {sameBoyDiagnostic && <section aria-label="SameBoy startup diagnostic" className="space-y-1 rounded-lg border border-token bg-surface px-2.5 py-2" data-testid="sameboy-startup-diagnostic">
+            <p><span className="font-semibold text-text">Última etapa completada:</span> {sameBoyDiagnostic.lastCompletedStage}</p>
+            <p><span className="font-semibold text-text">Tiempo transcurrido:</span> {sameBoyDiagnostic.elapsedMs} ms</p>
+            {sameBoyDiagnostic.failedStage && <p><span className="font-semibold text-text">Etapa fallida:</span> {sameBoyDiagnostic.failedStage}</p>}
+            {sameBoyDiagnostic.internalError && <p><span className="font-semibold text-text">Error interno sanitizado:</span> <code>{sameBoyDiagnostic.internalError}</code></p>}
+            {sameBoyDiagnostic.events.length > 0 && <ol aria-label="SameBoy startup operation timeline" className="mt-2 space-y-1 border-t border-token pt-2 font-mono text-[11px] leading-4">
+              {sameBoyDiagnostic.events.map((event, index) => <li className="break-words" key={`${event.label}-${event.event}-${index}`}>
+                {event.label}: {event.event} at {event.elapsedMs} ms{event.durationMs === undefined ? "" : ` (${event.durationMs} ms)`}{event.internalError ? `; ${event.internalError}` : ""}
+              </li>)}
+            </ol>}
+          </section>}
           <p>Emulator assets must be served from the separate origin allowed by the player’s frame policy.</p>
         </div>
       </details>

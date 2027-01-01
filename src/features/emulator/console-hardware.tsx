@@ -1,12 +1,13 @@
 ﻿"use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ConsoleId } from "@/features/player/contracts";
 import type { ControlLabelMode } from "@/features/emulator/control-label-preferences.mjs";
 import { keyLabel } from "@/features/emulator/input-controls.mjs";
 import { subscribeControlPreferences } from "@/features/emulator/input-controls.mjs";
-import { GAME_BOY_DMG01_GEOMETRY, normalizedRectStyle } from "@/features/emulator/console-geometry";
+import { normalizedRectStyle } from "@/features/emulator/console-geometry";
 import { PIXZER_GB_MODERN_SKIN } from "@/features/emulator/console-skins";
+import { adjustGameBoyControlRects, defaultGameBoyControlLayout, isValidGameBoyControlRects, type GameBoyControlId, type GameBoyControlLayout, type GameBoyControlRect } from "@/features/emulator/control-layout-preferences.mjs";
 import { dpadActionsAt } from "@/features/emulator/player-input-router.mjs";
 import { ConsoleArtwork, Nintendo64ControllerArtwork } from "@/features/emulator/console-artwork";
 import styles from "./console-hardware.module.css";
@@ -29,6 +30,9 @@ type Props = {
   playerActive?: boolean;
   transparencyPreferenceKey?: string;
   controlLabelMode?: ControlLabelMode;
+  gameBoyControlLayout?: GameBoyControlLayout;
+  gameBoyControlLayoutEditing?: boolean;
+  onGameBoyControlLayoutChange?: (orientation: "portrait" | "landscape", id: GameBoyControlId, next: { dx: number; dy: number; scale: number }) => void;
 };
 
 function DeviceButton({
@@ -280,44 +284,24 @@ const PALETTES: Record<ConsoleId, Record<string, { body: string; highlight: stri
   n64: { gray: { body: "#b6b7b4", highlight: "#e3e3df", shadow: "#777875" }, "atomic-purple": { body: "#775e8c", highlight: "#ac91c1", shadow: "#503d65" }, "jungle-green": { body: "#598661", highlight: "#8bb68f", shadow: "#38583f" }, "fire-orange": { body: "#bd6541", highlight: "#e39665", shadow: "#784329" } },
 };
 
-function ClassicGameBoyVector({ portrait, playerActive }: { portrait: boolean; playerActive: boolean }) {
+function ClassicGameBoyVector({ portrait }: { portrait: boolean }) {
   if (portrait) return <>
     <svg aria-hidden="true" className={styles.classicVectorArt} viewBox="0 0 2107 3614">
       <rect x="28" y="28" width="2051" height="3558" rx="148" fill="#000" opacity=".10"/>
       <rect x="20" y="16" width="2067" height="3578" rx="152" fill="var(--photo-case-color)" stroke="#ffffff" strokeOpacity=".28" strokeWidth="10"/>
       <rect x="78" y="70" width="1951" height="3470" rx="124" fill="none" stroke="#101216" strokeOpacity=".14" strokeWidth="8"/>
-      <rect x="447" y="472" width="1213" height="1090" rx="75" fill="#24282d" stroke="#111317" strokeWidth="20"/>
-      <rect x="478" y="503" width="1151" height="1028" rx="48" fill="#343a40" stroke="#747a7e" strokeOpacity=".38" strokeWidth="8"/>
-      <circle cx="302" cy="845" r="33" fill="#393d41" stroke="#202327" strokeWidth="8"/>
-      <circle cx="1521" cy="2471" r="91" fill="#733941" stroke="#313136" strokeWidth="23"/>
-      <circle cx="1831" cy="2265" r="91" fill="#733941" stroke="#313136" strokeWidth="23"/>
-      <rect x="610" y="2870" width="342" height="116" rx="58" fill="#53575a" stroke="#33363a" strokeWidth="14"/>
-      <rect x="955" y="2870" width="342" height="116" rx="58" fill="#53575a" stroke="#33363a" strokeWidth="14"/>
-      <text x="1054" y="1790" textAnchor="middle" fill="#39444b" fontFamily="system-ui,sans-serif" fontSize="88" fontWeight="650" letterSpacing="8">pixzer</text>
-      <text x="1054" y="1880" textAnchor="middle" fill="#5b6267" fontFamily="system-ui,sans-serif" fontSize="38" fontWeight="650" letterSpacing="12">HANDHELD</text>
-      <g fill="#51565a" opacity=".8">{Array.from({ length: 16 }, (_, index) => <circle cx={1405 + (index % 4) * 54} cy={3212 + Math.floor(index / 4) * 54} r="13" key={index}/>)}</g>
-      <path d="M150 3380h1807" stroke="#ffffff" strokeOpacity=".13" strokeWidth="8"/>
     </svg>
-    <span aria-hidden="true" className={`${styles.photoPowerLed} ${playerActive ? styles.photoPowerLedOn : ""}`} style={normalizedRectStyle(GAME_BOY_DMG01_GEOMETRY.powerLed)} />
   </>;
   return <>
     <svg aria-hidden="true" className={styles.classicVectorArt} viewBox="0 0 900 416">
       <rect x="8" y="9" width="884" height="398" rx="75" fill="#000" opacity=".10"/>
       <rect x="5" y="5" width="884" height="398" rx="72" fill="var(--photo-case-color)" stroke="#ffffff" strokeOpacity=".28" strokeWidth="4"/>
-      <rect x="241" y="17" width="418" height="382" rx="31" fill="#24282d" stroke="#111317" strokeWidth="8"/>
-      <rect x="253" y="29" width="394" height="358" rx="22" fill="#343a40" stroke="#747a7e" strokeOpacity=".38" strokeWidth="4"/>
-      <circle cx="74" cy="68" r="11" fill="#393d41" stroke="#202327" strokeWidth="3"/>
-      <circle cx="718" cy="256" r="32" fill="#733941" stroke="#313136" strokeWidth="8"/>
-      <circle cx="799" cy="185" r="32" fill="#733941" stroke="#313136" strokeWidth="8"/>
-      <rect x="67.5" y="320" width="81" height="35" rx="17.5" fill="#53575a" stroke="#33363a" strokeWidth="4"/>
-      <rect x="718" y="320" width="81" height="35" rx="17.5" fill="#53575a" stroke="#33363a" strokeWidth="4"/>
-      <text x="145" y="37" textAnchor="middle" fill="#485158" fontFamily="system-ui,sans-serif" fontSize="12" fontWeight="600" letterSpacing="1.2">pixzer · HANDHELD</text>
     </svg>
-    <span aria-hidden="true" className={`${styles.photoPowerLed} ${playerActive ? styles.photoPowerLedOn : ""}`} style={{ left: "7.67%", top: "15.14%", width: "1.11%", height: "2.4%" }} />
   </>;
 }
 
-function GameBoySkin({ mode, portrait, layoutProfile, shellColor, screen, actions, bindings, onAction, playerActive, pressed, touchOpen, preferenceKey, labelMode }: {
+function GameBoySkin({ consoleId, mode, portrait, layoutProfile, shellColor, screen, actions, bindings, onAction, pressed, touchOpen, preferenceKey, labelMode, controlLayout, controlLayoutEditing = false, onControlLayoutChange }: {
+  consoleId: "gb" | "gbc";
   mode: "modern" | "classic" | "transparent" | "solo";
   portrait: boolean;
   layoutProfile: "mobilePortrait" | "mobileLandscape" | "tablet" | "desktop";
@@ -326,11 +310,13 @@ function GameBoySkin({ mode, portrait, layoutProfile, shellColor, screen, action
   actions: Action[];
   bindings: Record<string, string>;
   onAction: Props["onAction"];
-  playerActive: boolean;
   pressed: ReadonlySet<string>;
   touchOpen: boolean;
   preferenceKey?: string;
   labelMode: ControlLabelMode;
+  controlLayout?: GameBoyControlLayout;
+  controlLayoutEditing?: boolean;
+  onControlLayoutChange?: (orientation: "portrait" | "landscape", id: GameBoyControlId, next: { dx: number; dy: number; scale: number }) => void;
 }) {
   const transparentPreference = useSyncExternalStore(subscribeControlPreferences, () => {
     try { return preferenceKey ? window.localStorage.getItem(preferenceKey) ?? "" : ""; } catch { return ""; }
@@ -347,24 +333,133 @@ function GameBoySkin({ mode, portrait, layoutProfile, shellColor, screen, action
     // Keep safe defaults for malformed local preferences.
   }
   const layout = PIXZER_GB_MODERN_SKIN.viewports?.[layoutProfile] ?? PIXZER_GB_MODERN_SKIN.orientations[portrait ? "portrait" : "landscape"]!;
-  const positionStyle = (rect: { left: number; top: number }): React.CSSProperties => ({ left: `${rect.left * 100}%`, top: `${rect.top * 100}%` });
+  const orientation = portrait ? "portrait" : "landscape";
+  const layoutShiftY = 36 / layout.reference.height;
+  const dpadHeight = layout.dpad.visual.width * layout.reference.width / layout.reference.height;
+  const dpadTop = layout.dpad.visual.top + layoutShiftY + (portrait ? 0 : (layout.dpad.visual.height - dpadHeight) / 2);
+  const baseControlRects: Record<GameBoyControlId, GameBoyControlRect> = {
+    dpad: { ...layout.dpad.visual, top: dpadTop, height: dpadHeight },
+    a: { ...layout.controls.a.visual, top: layout.controls.a.visual.top + layoutShiftY },
+    b: { ...layout.controls.b.visual, top: layout.controls.b.visual.top + layoutShiftY },
+    start: { ...layout.controls.start.visual, top: layout.controls.start.visual.top + layoutShiftY },
+    select: { ...layout.controls.select.visual, top: layout.controls.select.visual.top + layoutShiftY },
+  };
+  const fallbackLayout = defaultGameBoyControlLayout();
+  const adjustments = controlLayout?.[orientation] ?? fallbackLayout[orientation];
+  const [modernReferenceRects, setModernReferenceRects] = useState<Record<GameBoyControlId, GameBoyControlRect> | null>(null);
+  const [stageHeight, setStageHeight] = useState<number | null>(null);
+  const [screenGuardRect, setScreenGuardRect] = useState<GameBoyControlRect | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    const screenElement = screenRef.current;
+    if (!stage || !screenElement) return;
+    const measure = () => {
+      const stageBounds = stage.getBoundingClientRect();
+      const screenBounds = screenElement.getBoundingClientRect();
+      if (!stageBounds.width || !stageBounds.height) return;
+      setStageHeight(stageBounds.height);
+      setScreenGuardRect({
+        left: (screenBounds.left - stageBounds.left) / stageBounds.width,
+        top: (screenBounds.top - stageBounds.top) / stageBounds.height,
+        width: screenBounds.width / stageBounds.width,
+        height: screenBounds.height / stageBounds.height,
+      });
+      const measured = Object.fromEntries((["dpad", "a", "b", "start", "select"] as const).map((id) => {
+        const element = stage.querySelector<HTMLElement>(`[data-control-reference="${id}"]`);
+        if (!element) {
+          const fallback = id === "dpad" ? layout.dpad.visual : layout.controls[id].visual;
+          return [id, { ...fallback, top: fallback.top + 36 / layout.reference.height }];
+        }
+        const bounds = element.getBoundingClientRect();
+        return [id, {
+          left: (bounds.left - stageBounds.left) / stageBounds.width,
+          top: (bounds.top - stageBounds.top) / stageBounds.height,
+          width: bounds.width / stageBounds.width,
+          height: bounds.height / stageBounds.height,
+        }];
+      }));
+      setModernReferenceRects(measured as Record<GameBoyControlId, GameBoyControlRect>);
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(stage);
+    observer?.observe(screenElement);
+    window.addEventListener("resize", measure, { passive: true });
+    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
+  }, [layout, layoutProfile, mode]);
+  const measuredShift = 36 / (stageHeight ?? layout.reference.height);
+  const referenceBase = modernReferenceRects ?? baseControlRects;
+  const sharedBaseControlRects = Object.fromEntries((["dpad", "a", "b", "start", "select"] as const).map((id) => [id, {
+    ...referenceBase[id],
+    top: referenceBase[id].top + measuredShift,
+  }])) as Record<GameBoyControlId, GameBoyControlRect>;
+  const candidateRects = adjustGameBoyControlRects(sharedBaseControlRects, adjustments);
+  const controlRects = isValidGameBoyControlRects(candidateRects, screenGuardRect)
+    ? candidateRects
+    : sharedBaseControlRects;
+  const layoutEditingRef = useRef<{ id: GameBoyControlId; pointerId: number; mode: "move" | "resize"; x: number; y: number; adjustment: { dx: number; dy: number; scale: number } } | null>(null);
+  const beginLayoutPointer = (event: React.PointerEvent<HTMLButtonElement>, id: GameBoyControlId, pointerMode: "move" | "resize") => {
+    if (!controlLayoutEditing || !onControlLayoutChange) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    layoutEditingRef.current = {
+      id,
+      pointerId: event.pointerId,
+      mode: pointerMode,
+      x: event.clientX,
+      y: event.clientY,
+      adjustment: { ...adjustments[id] },
+    };
+  };
+  const moveLayoutPointer = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const active = layoutEditingRef.current;
+    const stage = stageRef.current;
+    if (!active || active.pointerId !== event.pointerId || !stage || !onControlLayoutChange) return;
+    const bounds = stage.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const dx = (event.clientX - active.x) / bounds.width;
+    const dy = (event.clientY - active.y) / bounds.height;
+    const next = active.mode === "move"
+      ? { ...active.adjustment, dx: active.adjustment.dx + dx, dy: active.adjustment.dy + dy }
+      : { ...active.adjustment, scale: Math.max(0.72, Math.min(1.32, active.adjustment.scale + dx * 1.7)) };
+    const nextAdjustments = { ...adjustments, [active.id]: next };
+    const nextRects = adjustGameBoyControlRects(sharedBaseControlRects, nextAdjustments);
+    if (isValidGameBoyControlRects(nextRects, screenGuardRect)) {
+      onControlLayoutChange(orientation, active.id, next);
+      active.x = event.clientX;
+      active.y = event.clientY;
+      active.adjustment = next;
+    }
+  };
+  const endLayoutPointer = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (layoutEditingRef.current?.pointerId !== event.pointerId) return;
+    layoutEditingRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
   const action = (id: string) => actions.find((item) => item.id === id);
-  const modernAction = (id: string) => {
+  const modernAction = (id: GameBoyControlId) => {
+    const item = action(id);
+    if (!item || id === "dpad") return null;
+    const variant = id === "a" || id === "b" ? "modernFace" : "modernUtility";
+    return <span className={styles.sharedSkinControl} data-control-action={id} data-layout-control={id} key={id} style={normalizedRectStyle(controlRects[id])}>
+      <DeviceButton action={item} binding={bindings[id]} onInput={onAction} variant={variant} visuallyPressed={pressed.has(id)} labelMode={labelMode}>{id.toUpperCase()}</DeviceButton>
+    </span>;
+  };
+  const modernReferenceAction = (id: Exclude<GameBoyControlId, "dpad">) => {
     const item = action(id);
     if (!item) return null;
-    const variant = id === "a" || id === "b" ? "modernFace" : id === "select" || id === "start" ? "modernUtility" : "modernDpad";
-    const rect = layout.controls[id]?.visual;
-    return rect ? <span className={`${styles.modernVisual} ${id === "a" || id === "b" ? styles.modernFacePosition : styles.modernUtilityPosition}`} data-control-action={id} key={id} style={positionStyle(rect)}><DeviceButton action={item} binding={bindings[id]} onInput={onAction} variant={variant} visuallyPressed={pressed.has(id)} labelMode={labelMode}>{id.toUpperCase()}</DeviceButton></span> : null;
+    const rect = layout.controls[id].visual;
+    const variant = id === "a" || id === "b" ? "modernFace" : "modernUtility";
+    return <span className={`${styles.modernVisual} ${id === "a" || id === "b" ? styles.modernFacePosition : styles.modernUtilityPosition}`} data-control-action={id} data-control-reference={id} key={id} style={{ left: `${rect.left * 100}%`, top: `${rect.top * 100}%` }}><DeviceButton action={item} binding={bindings[id]} onInput={onAction} variant={variant} visuallyPressed={false} labelMode="none">{id.toUpperCase()}</DeviceButton></span>;
   };
-  const photoAction = (id: string) => {
-    const item = action(id);
-    const position = portrait ? GAME_BOY_DMG01_GEOMETRY.buttons[id as keyof typeof GAME_BOY_DMG01_GEOMETRY.buttons] : PIXZER_GB_MODERN_SKIN.viewports!.mobileLandscape!.controls[id].visual;
-    return item && position ? <span className={styles.photoControl} key={id} style={normalizedRectStyle(position)}><DeviceButton action={item} binding={bindings[id]} onInput={onAction} variant="photoButton" visuallyPressed={pressed.has(id)} labelMode={labelMode}>{id.toUpperCase()}</DeviceButton></span> : null;
-  };
-  const rootClass = mode === "modern" ? styles.modernDevice : mode === "transparent" ? styles.transparentStage : `${styles.device} ${styles.photoDmg} ${mode === "solo" ? styles.photoDmgSolo : ""}`;
-  const screenClass = mode === "modern" ? styles.modernDisplayFrame : mode === "transparent" ? styles.transparentScreen : styles.photoScreen;
-  const screenStyle = mode === "modern"
-    ? (layoutProfile === "mobilePortrait"
+  const rootClass = mode === "solo"
+    ? `${styles.device} ${styles.photoDmg} ${styles.photoDmgSolo}`
+    : `${styles.modernDevice} ${mode === "classic" ? styles.photoClassicSkin : ""} ${mode === "transparent" ? styles.transparentSkin : ""}`;
+  const screenClass = mode === "solo" ? styles.photoScreen : styles.modernDisplayFrame;
+  const modernScreenStyle = layoutProfile === "mobilePortrait"
         ? { left: "4%", top: "5%", width: "min(92vw, calc(48dvh * 10 / 9))", height: "auto", transform: "none" }
         : layoutProfile === "tablet" && portrait
           ? { left: "50%", top: "5%", width: "min(76vw, calc(54dvh * 10 / 9))", height: "auto", transform: "translateX(-50%)" }
@@ -372,31 +467,63 @@ function GameBoySkin({ mode, portrait, layoutProfile, shellColor, screen, action
             ? { left: "50%", top: "50%", width: "min(48vw, calc(80dvh * 10 / 9))", height: "auto", transform: "translate(-50%, -50%)" }
             : layoutProfile === "tablet"
               ? { left: "50%", top: "50%", width: "min(52vw, calc(80dvh * 10 / 9))", height: "auto", transform: "translate(-50%, -50%)" }
-              : { left: "50%", top: "50%", width: "min(49vw, calc(80dvh * 10 / 9))", height: "auto", transform: "translate(-50%, -50%)" })
-    : mode === "classic" ? portrait ? normalizedRectStyle(GAME_BOY_DMG01_GEOMETRY.screen) : { left: "28.11%", top: "6.97%", width: "43.78%", height: "86.06%" } : undefined;
-  const modernCase = shellColor === "classic" ? "#252a32" : PALETTES.gb[shellColor]?.body ?? PALETTES.gb.classic.body;
-  const modernAccent = shellColor === "yellow" ? "#d5be42" : shellColor === "teal" ? "#45b7ad" : shellColor === "classic" ? "#e14b50" : "#d85a64";
-  const rootStyle: React.CSSProperties = mode === "modern"
-    ? { "--modern-case": modernCase, "--modern-accent": modernAccent } as React.CSSProperties
-    : { "--photo-case-color": PALETTES.gb[shellColor]?.body ?? PALETTES.gb.classic.body, aspectRatio: mode === "solo" ? "auto" : mode === "transparent" ? "10 / 9" : portrait ? `${GAME_BOY_DMG01_GEOMETRY.sourceSize.width} / ${GAME_BOY_DMG01_GEOMETRY.sourceSize.height}` : "900 / 416" } as React.CSSProperties;
+              : { left: "50%", top: "50%", width: "min(49vw, calc(80dvh * 10 / 9))", height: "auto", transform: "translate(-50%, -50%)" };
+  const screenStyle = mode === "solo" ? undefined : modernScreenStyle;
+  const consolePalette = PALETTES[consoleId];
+  const fallbackPalette = consolePalette[Object.keys(consolePalette)[0]];
+  const selectedPalette = consolePalette[shellColor] ?? fallbackPalette;
+  const modernCase = consoleId === "gb"
+    ? shellColor === "classic" ? "#252a32" : PALETTES.gb[shellColor]?.body ?? PALETTES.gb.classic.body
+    : selectedPalette.body;
+  const modernAccent = consoleId === "gb"
+    ? shellColor === "yellow" ? "#d5be42" : shellColor === "teal" ? "#45b7ad" : shellColor === "classic" ? "#e14b50" : "#d85a64"
+    : selectedPalette.highlight;
+  const rootStyle: React.CSSProperties = mode === "solo"
+    ? { "--photo-case-color": consoleId === "gb" ? PALETTES.gb[shellColor]?.body ?? PALETTES.gb.classic.body : selectedPalette.body, aspectRatio: "auto" } as React.CSSProperties
+    : { "--modern-case": modernCase, "--modern-accent": modernAccent, "--photo-case-color": selectedPalette.body } as React.CSSProperties;
+  const editableControls = mode !== "solo" || touchOpen;
   return <>
-    <div className={rootClass} data-console-shell={mode === "solo" ? "solo" : "gb"} data-shell-color={shellColor} data-visual-mode={mode} data-skin={mode === "modern" ? PIXZER_GB_MODERN_SKIN.id : undefined} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"} style={rootStyle}>
-      <div className={styles.skinStage} data-skin-stage={mode} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"}>
-      {mode === "classic" && <ClassicGameBoyVector portrait={portrait} playerActive={playerActive} />}
-      <div className={screenClass} data-console-screen="gb" style={screenStyle}>{screen}</div>
-      <div className={`${styles.modernMark} ${mode !== "modern" ? styles.gbSkinHidden : ""}`} aria-hidden="true"><span>pixzer</span><i>GAME BOY</i></div>
-      <div className={`${styles.gbSkinControls} ${mode === "modern" ? styles.modernControls : mode === "transparent" ? styles.transparentOverlay : mode === "classic" ? styles.photoControlsLayer : ""}`} aria-label="Game Boy controls" data-controls-visible={mode !== "solo" && !controlsVisible ? "false" : "true"} style={mode === "transparent" ? { opacity } : undefined}>
-        {mode === "modern" && <><span className={styles.modernDpadPosition} style={positionStyle(layout.dpad.visual)}><DirectionalPad bindings={bindings} onInput={onAction} pressed={pressed} variant="modern" labelMode={labelMode}/></span><div className={styles.modernActionButtons}>{["b", "a", "select", "start"].map(modernAction)}</div></>}
-        {mode === "classic" && <><div className={styles.photoDpad} style={normalizedRectStyle(portrait ? GAME_BOY_DMG01_GEOMETRY.dpad : PIXZER_GB_MODERN_SKIN.viewports!.mobileLandscape!.dpad.visual)}><DirectionalPad bindings={bindings} onInput={onAction} pressed={pressed} variant="classic" labelMode={labelMode}/></div>{photoAction("b")}{photoAction("a")}{photoAction("select")}{photoAction("start")}</>}
-        {mode === "transparent" && <><DirectionalPad bindings={bindings} onInput={onAction} pressed={pressed} variant="transparent" labelMode={labelMode}/><div className={styles.transparentActions}>{["b", "a"].map((id) => <ActionButton id={id} actions={actions} bindings={bindings} onInput={onAction} variant="modernFace" visuallyPressed={pressed.has(id)} labelMode={labelMode} key={id} />)}</div><div className={styles.transparentUtility}>{["select", "start"].map((id) => <ActionButton id={id} actions={actions} bindings={bindings} onInput={onAction} variant="modernUtility" visuallyPressed={pressed.has(id)} labelMode={labelMode} key={id} />)}</div></>}
-        {mode === "solo" && touchOpen && <div className={`${styles.touchPanel} ${styles.touchPanelPortable}`} aria-label="Touch controls"><DirectionalPad bindings={bindings} onInput={onAction} pressed={pressed} variant="touch" labelMode={labelMode}/><div className={styles.touchActions}>{["b", "a", "select", "start"].map((id) => <ActionButton id={id} actions={actions} bindings={bindings} onInput={onAction} variant={id === "select" || id === "start" ? "utility" : "magenta"} visuallyPressed={pressed.has(id)} labelMode={labelMode} key={id}/>)}</div></div>}
+    <div className={rootClass} data-console-shell={mode === "solo" ? "solo" : consoleId} data-shell-color={shellColor} data-visual-mode={mode} data-skin={mode === "modern" ? PIXZER_GB_MODERN_SKIN.id : undefined} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"} style={rootStyle}>
+      <div className={styles.skinStage} data-skin-stage={mode} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"} ref={stageRef}>
+      {mode === "classic" && <ClassicGameBoyVector portrait={portrait} />}
+      <div className={screenClass} data-console-screen={consoleId} ref={screenRef} style={screenStyle}>{screen}</div>
+      <div aria-hidden="true" className={`${styles.modernDevice} ${styles.controlLayoutReference}`} data-skin-layout={layoutProfile} data-skin-orientation={portrait ? "portrait" : "landscape"}>
+        <div className={`${styles.gbSkinControls} ${styles.modernControls}`}>
+          <span className={styles.modernDpadPosition} data-control-reference="dpad" style={{ left: `${layout.dpad.visual.left * 100}%`, top: `${layout.dpad.visual.top * 100}%` }}><DirectionalPad bindings={bindings} onInput={onAction} variant="modern" labelMode="none" /></span>
+          <div className={styles.modernActionButtons}>{(["b", "a", "select", "start"] as const).map(modernReferenceAction)}</div>
+        </div>
       </div>
+      <div className={`${styles.gbSkinControls} ${mode === "transparent" ? styles.transparentOverlay : mode === "solo" ? "" : styles.modernControls}`} aria-label="Game Boy controls" data-controls-visible={mode !== "solo" && !controlsVisible ? "false" : "true"} style={{ ...(mode === "transparent" ? { opacity } : {}), pointerEvents: controlLayoutEditing ? "none" : undefined }}>
+        {editableControls && <>
+          <span className={styles.sharedSkinControl} data-control-action="dpad" data-layout-control="dpad" style={normalizedRectStyle(controlRects.dpad)}>
+            <DirectionalPad bindings={bindings} onInput={onAction} pressed={pressed} variant={mode === "classic" ? "classic" : "modern"} labelMode={labelMode}/>
+          </span>
+          {["b", "a", "select", "start"].map((id) => modernAction(id as GameBoyControlId))}
+        </>}
+      </div>
+      {controlLayoutEditing && editableControls && <div aria-label="Customize control positions" className={styles.controlLayoutEditorLayer} data-testid="control-layout-editor-layer">
+        {(["dpad", "a", "b", "start", "select"] as const).map((id) => <button
+          aria-label={`Move or resize ${id === "dpad" ? "D-pad" : id.toUpperCase()}`}
+          className={styles.controlLayoutEditorHandle}
+          data-control-layout-handle={id}
+          key={id}
+          onPointerCancel={endLayoutPointer}
+          onPointerDown={(event) => beginLayoutPointer(event, id, event.target instanceof Element && event.target.closest("[data-resize-handle]") ? "resize" : "move")}
+          onPointerMove={moveLayoutPointer}
+          onPointerUp={endLayoutPointer}
+          style={normalizedRectStyle(controlRects[id])}
+          type="button"
+        >
+          <span className={styles.controlLayoutEditorLabel}>{id === "dpad" ? "D-pad" : id.toUpperCase()}</span>
+          <span aria-hidden="true" className={styles.controlLayoutResizeHandle} data-resize-handle="true">↘</span>
+        </button>)}
+      </div>}
       </div>
     </div>
   </>;
 }
 
-export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false, screen, actions, bindings, onAction, onAnalog, visualMode = "legacy", visualPressedActions = new Set<string>(), playerActive = false, transparencyPreferenceKey, controlLabelMode = "both" }: Props) {
+export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false, screen, actions, bindings, onAction, onAnalog, visualMode = "legacy", visualPressedActions = new Set<string>(), transparencyPreferenceKey, controlLabelMode = "both", gameBoyControlLayout, gameBoyControlLayoutEditing = false, onGameBoyControlLayoutChange }: Props) {
   const [viewportLayout, setViewportLayout] = useState<"mobilePortrait" | "mobileLandscape" | "tablet" | "desktop">("mobilePortrait");
   useEffect(() => {
     const update = () => {
@@ -419,10 +546,10 @@ export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false
     style: cssVars,
   };
 
-  if (consoleId === "gb") {
+  if (consoleId === "gb" || consoleId === "gbc") {
     const mode: "modern" | "classic" | "transparent" | "solo" = visualMode === "solo" ? "solo" : visualMode === "classic" ? "classic" : visualMode === "transparent" ? "transparent" : "modern";
     const portraitLayout = viewportLayout === "mobilePortrait" || (viewportLayout === "tablet" && typeof window !== "undefined" && window.innerHeight >= window.innerWidth);
-    return <GameBoySkin mode={mode} portrait={portraitLayout} layoutProfile={viewportLayout} shellColor={shellColor} screen={screen} actions={actions} bindings={bindings} onAction={onAction} playerActive={playerActive} pressed={visualPressedActions} touchOpen={touchOpen} preferenceKey={transparencyPreferenceKey} labelMode={controlLabelMode} />;
+    return <GameBoySkin consoleId={consoleId} mode={mode} portrait={portraitLayout} layoutProfile={viewportLayout} shellColor={shellColor} screen={screen} actions={actions} bindings={bindings} onAction={onAction} pressed={visualPressedActions} touchOpen={touchOpen} preferenceKey={transparencyPreferenceKey} labelMode={controlLabelMode} controlLayout={gameBoyControlLayout} controlLayoutEditing={gameBoyControlLayoutEditing} onControlLayoutChange={onGameBoyControlLayoutChange} />;
   }
 
   if (consoleId === "n64") {
@@ -451,18 +578,11 @@ export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false
     <>
     <div {...shellProps}>
       {!solo && <ConsoleArtwork consoleId={consoleId} />}
-      {consoleId === "gbc" && <div className={styles.gbcTop}><span className={styles.battery}><i /></span><span className={styles.brand}>pixzer</span></div>}
       {(consoleId === "gba" || consoleId === "nds") && <div className={styles.brand}>{consoleId === "gba" ? "pixzer" : "pixzer Â· player"}</div>}
       <div className={styles.screenBezel} data-console-screen={consoleId}>
         <div className={`${styles.screenContent} ${consoleId === "nds" ? styles.dsScreen : consoleId === "gba" ? styles.gbaScreen : ""}`}>{screen}</div>
       </div>
       {!solo && <>
-        {consoleId === "gbc" && <>
-          <div className={styles.gbcDpad}><LegacyDPad bindings={bindings} onInput={onAction} /></div>
-          <div className={styles.gbcFace}>{button("b", "gbcFace")}{button("a", "gbcFace")}</div>
-          <div className={styles.gbcUtility}>{button("select", "utility")}{button("start", "utility")}</div>
-          <Speaker count={7} />
-        </>}
         {consoleId === "gba" && <>
           <div className={styles.gbaShoulders}><Shoulder id="l" actions={actions} bindings={bindings} onInput={onAction} /><Shoulder id="r" actions={actions} bindings={bindings} onInput={onAction} /></div>
           <div className={styles.gbaDpad}><LegacyDPad bindings={bindings} onInput={onAction} /></div>
@@ -483,7 +603,7 @@ export function ConsoleHardware({ consoleId, shellColor, solo, touchOpen = false
     {solo && touchOpen && <div className={`${styles.touchPanel} ${styles.touchPanelPortable}`} aria-label="Touch controls">
       <LegacyDPad bindings={bindings} onInput={onAction} />
       <div className={styles.touchActions}>
-        {(consoleId === "gbc" ? ["b", "a", "select", "start"] : consoleId === "gba" ? ["b", "a", "l", "r", "select", "start"] : ["y", "x", "b", "a", "l", "r", "select", "start"]).map((id) => <ActionButton id={id} actions={actions} bindings={bindings} onInput={onAction} variant={id === "select" || id === "start" ? "utility" : id === "l" || id === "r" ? "shoulder" : consoleId === "gbc" ? "gbcFace" : consoleId === "gba" ? "gbaFace" : "dsFace"} key={id}/>)}
+        {(consoleId === "gba" ? ["b", "a", "l", "r", "select", "start"] : ["y", "x", "b", "a", "l", "r", "select", "start"]).map((id) => <ActionButton id={id} actions={actions} bindings={bindings} onInput={onAction} variant={id === "select" || id === "start" ? "utility" : id === "l" || id === "r" ? "shoulder" : consoleId === "gba" ? "gbaFace" : "dsFace"} key={id}/>)}
       </div>
       {consoleId === "gba" && <div className={styles.touchShoulders}>{["l", "r"].map((id) => <Shoulder id={id} actions={actions} bindings={bindings} onInput={onAction} key={id}/>)}</div>}
     </div>}

@@ -85,6 +85,30 @@ test("Vercel Production never selects test project credentials, even if test var
   assert.equal(resolveSupabaseSecretKey({ PIXZER_TEST_SUPABASE_SECRET_KEY: "stray-test-secret", SUPABASE_SECRET_KEY: "production-secret" }, "production", "production"), "production-secret");
 });
 
+test("Vercel Preview selects the Test secret when branch-scoped Test public config is present", () => {
+  assert.equal(resolveSupabaseSecretKey(env, "production", "preview"), "test-secret");
+  assert.equal(
+    resolveSupabaseSecretKey(
+      { ...env, PIXZER_TEST_SUPABASE_SECRET_KEY: undefined },
+      "production",
+      "preview",
+    ),
+    undefined,
+  );
+});
+
+test("privileged Preview client selects the Test secret even when only secret variables are passed", () => {
+  const privilegedClientEnvironment = {
+    PIXZER_TEST_SUPABASE_SECRET_KEY: env.PIXZER_TEST_SUPABASE_SECRET_KEY,
+    SUPABASE_SECRET_KEY: env.SUPABASE_SECRET_KEY,
+  };
+
+  assert.equal(
+    resolveSupabaseSecretKey(privilegedClientEnvironment, "production", "preview"),
+    env.PIXZER_TEST_SUPABASE_SECRET_KEY,
+  );
+});
+
 test("partial test-project configuration never falls back to generic credentials", () => {
   const partialTestEnv = {
     ...env,

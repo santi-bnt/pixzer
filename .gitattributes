@@ -1,0 +1,14 @@
+/player-origin/public/sameboy-frame.css text eol=lf
+/player-origin/public/sameboy-frame.html text eol=lf
+/player-origin/public/sameboy-frame.mjs text eol=lf
+/player-origin/public/licenses/*.txt text eol=lf
+/player-origin/public/sameboy/sameboy.js text eol=lf
+/player-origin/public/sameboy/sameboy-runtime.mjs text eol=lf
+/player-origin/sameboy-build/sameboy-runtime.mjs text eol=lf
+/player-sameboy-production/public/sameboy-frame.css text eol=lf
+/player-sameboy-production/public/sameboy-frame.html text eol=lf
+/player-sameboy-production/public/sameboy-frame.mjs text eol=lf
+/player-sameboy-production/public/licenses/*.txt text eol=lf
+/player-sameboy-production/public/sameboy/sameboy.js text eol=lf
+/player-sameboy-production/public/sameboy/sameboy-runtime.mjs text eol=lf
+/player-sameboy-production/public/sameboy/sameboy.wasm binary

@@ -113,6 +113,47 @@ test("accepts only bounded, nonce-bound player diagnostics", () => {
   );
 });
 
+test("accepts only allowlisted SameBoy startup stages and sanitized internal errors", () => {
+  assert.deepEqual(
+    parsePlayerFrameMessage({
+      type: "status",
+      status: "error",
+      errorCode: "core-load-failed",
+      diagnosticStage: "create-audio-and-core",
+      internalError: "wasm-runtime-failed",
+      nonce: "n",
+    }, "n"),
+    {
+      type: "status",
+      status: "error",
+      errorCode: "core-load-failed",
+      diagnosticStage: "create-audio-and-core",
+      internalError: "wasm-runtime-failed",
+    },
+  );
+  assert.deepEqual(
+    parsePlayerFrameMessage({
+      type: "status",
+      status: "error",
+      diagnosticStage: "untrusted-detail",
+      internalError: "untrusted-detail",
+      nonce: "n",
+    }, "n"),
+    { type: "status", status: "error" },
+  );
+  assert.deepEqual(
+    parsePlayerFrameMessage({
+      type: "diagnostic",
+      code: "operation",
+      operation: "audio-resume",
+      operationEvent: "started",
+      nonce: "n",
+    }, "n"),
+    { type: "diagnostic", code: "operation", operation: "audio-resume", operationEvent: "started" },
+  );
+  assert.deepEqual(parsePlayerFrameMessage({ type: "diagnostic", code: "operation", operation: "audio-resume", operationEvent: "secret", nonce: "n" }, "n"), { type: "diagnostic", code: "operation", operation: "audio-resume" });
+});
+
 test("bounds save payloads and rejects malformed message values", () => {
   assert.equal(
     parsePlayerFrameMessage(
@@ -150,6 +191,62 @@ test("bounds save payloads and rejects malformed message values", () => {
     "save-state",
   );
   assert.equal(parsePlayerFrameMessage(null, "n"), null);
+});
+
+test("accepts bounded audio A/B measurements only from the nonce-bound player diagnostic", () => {
+  const message = parsePlayerFrameMessage({
+    type: "diagnostic",
+    code: "audio-test-tone",
+    event: "completed",
+    contextState: "running",
+    contextSampleRate: 48000,
+    audioSessionAvailable: false,
+    audioSessionType: "unavailable",
+    audioSessionState: "unavailable",
+    rms: 0.0849,
+    peak: 0.12,
+    durationMs: 80,
+    nonce: "n",
+  }, "n");
+  assert.deepEqual(message, {
+    type: "diagnostic",
+    code: "audio-test-tone",
+    durationMs: 80,
+    audioTestEvent: "completed",
+    audioPath: "iframe",
+    contextState: "running",
+    contextSampleRate: 48000,
+    audioSessionAvailable: false,
+    audioSessionType: "unavailable",
+    audioSessionState: "unavailable",
+    rms: 0.0849,
+    peak: 0.12,
+    signalDetected: true,
+  });
+  assert.equal(parsePlayerFrameMessage({ type: "diagnostic", code: "audio-test-tone", event: "completed", rms: 0.1, peak: 0.2, nonce: "old" }, "n"), null);
+  const bounded = parsePlayerFrameMessage({ type: "diagnostic", code: "audio-test-tone", event: "completed", contextSampleRate: 999999, rms: 4, peak: -1, nonce: "n" }, "n");
+  assert.equal(bounded?.type, "diagnostic");
+  assert.equal(bounded?.contextSampleRate, undefined);
+  assert.equal(bounded?.rms, undefined);
+  assert.equal(bounded?.peak, undefined);
+});
+
+test("accepts sanitized HTMLAudioElement play results from the player frame", () => {
+  assert.deepEqual(parsePlayerFrameMessage({
+    type: "diagnostic", code: "html-audio-test", audioPath: "iframe", event: "rejected",
+    audioElementErrorName: "NotAllowedError", audioElementReadyState: 0, audioElementNetworkState: 3,
+    audioElementCurrentTime: 0, audioElementDuration: null, contextState: "interrupted",
+    audioSessionAvailable: false, audioSessionType: "unavailable", audioSessionState: "unavailable", durationMs: 42, nonce: "n",
+  }, "n"), {
+    type: "diagnostic", code: "html-audio-test", durationMs: 42, audioElementEvent: "rejected", audioPath: "iframe",
+    contextState: "interrupted", audioSessionAvailable: false, audioSessionType: "unavailable", audioSessionState: "unavailable",
+    audioElementErrorName: "NotAllowedError", audioElementReadyState: 0, audioElementNetworkState: 3,
+    audioElementCurrentTime: 0, audioElementDuration: null,
+  });
+  const invalid = parsePlayerFrameMessage({ type: "diagnostic", code: "html-audio-test", event: "rejected", audioElementErrorName: "private details", audioElementReadyState: 99, nonce: "n" }, "n");
+  assert.equal(invalid?.type, "diagnostic");
+  assert.equal(invalid?.audioElementErrorName, undefined);
+  assert.equal(invalid?.audioElementReadyState, undefined);
 });
 
 test("requires a distinct HTTPS player origin outside local development", () => {
