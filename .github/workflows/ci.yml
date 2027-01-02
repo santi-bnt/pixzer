@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/sameboy-preview-isolated-20261228]
   pull_request:
 
 permissions:

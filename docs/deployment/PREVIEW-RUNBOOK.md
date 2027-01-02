@@ -1,12 +1,12 @@
 # pixzer Preview runbook
 
-This runbook is the required deployment path for authenticated Preview work. It reuses the existing isolated Vercel project, Supabase Test project, Google Drive Test client, and SameBoy Preview player. It does not create resources or change Production.
+This runbook is the required deployment path for Preview work. It reuses the existing isolated Vercel project, Supabase Test project, Google Drive Test client, and SameBoy Preview player. It does not create resources or change Production.
 
 ## Cause of the current Picker Preview failure
 
 The Picker feature deployment was opened on a per-deployment URL while its Preview `NEXT_PUBLIC_SITE_URL` belonged to a different branch. The OAuth origin check only knew `NEXT_PUBLIC_SITE_URL` and `VERCEL_URL`; it did not know Vercel's stable `VERCEL_BRANCH_URL`. That made the callback origin depend on which Preview URL was opened, and the Test redirect allow-list was already anchored to the existing SameBoy integration alias. The feature branch also did not inherit that branch's named Supabase Test server key, which allowed the old resolver to fall through to the generic Preview key for privileged operations.
 
-The fix uses `VERCEL_BRANCH_URL` as the sole canonical Preview origin, redirects deployment URLs to that branch alias before cookies are issued, and makes every `VERCEL_ENV=preview` deployment select only the named Test variables. The preflight now blocks deployments from an unconfigured branch or with missing/mixed environment values.
+The fix uses `VERCEL_BRANCH_URL` as the sole canonical Preview origin, redirects deployment URLs to that branch alias before cookies are issued, and makes every `VERCEL_ENV=preview` deployment select only the named Test variables. The full preflight blocks stable-branch deployments with missing or mixed environment values. A Vercel deployment created for a pull request from a feature branch is explicitly a candidate build only: the build logs this status and does not claim OAuth, Drive, Picker, Supabase, or player readiness. Those external checks run on the stable integration branch after the PR is integrated. A non-PR Preview deployment from an unconfigured branch still fails closed.
 
 ## Stable integration Preview
 
@@ -82,14 +82,14 @@ The build preflight checks the configured app frame origin and fetches `/sameboy
 ## Deploy procedure
 
 1. Develop on a feature branch and run focused tests plus `npm run lint` and `npm run typecheck`.
-2. Open an integration PR targeting `codex/sameboy-preview-isolated-20261228`, not `main`. Keep the user's other changes out of the PR.
-3. After the integration branch is updated, use only the stable branch alias above for authenticated tests. Vercel's deployment URL will redirect to that alias before login.
-4. The `npm run build` command runs `scripts/preview-preflight.mjs` before Next.js. A critical mismatch or unavailable Test schema blocks the Preview build. Do not disable or skip the gate to make a deployment READY.
-5. Verify the Vercel build log ends with `Preview preflight passed` and use the protected stable alias for Google Login, Drive, Picker, and SameBoy checks.
+2. Open an integration PR targeting `codex/sameboy-preview-isolated-20261228`, not `main`. Keep the user's other changes out of the PR. GitHub CI runs on the PR; the isolated database workflow runs on PRs targeting this branch and on pushes to it.
+3. The PR's Vercel deployment is only a candidate build. Its explicit `Preview PR candidate build only` log is not authenticated readiness and does not skip GitHub tests. Do not use its URL for OAuth, Drive, or Picker tests.
+4. After the PR is integrated and the stable branch is updated, Vercel runs the complete Preview preflight against the persistent Test environment. A missing variable, wrong project, failed OAuth probe, missing migration-backed route, or player/CSP mismatch blocks the build.
+5. Verify the stable deployment log ends with `Preview preflight passed`; use only the protected stable branch alias above for Google Login, Drive, Picker, and player checks. Vercel deployment URLs redirect to that alias before login.
 
 ## Preflight coverage
 
-The automated gate reports safe error codes only and never prints environment values. It checks:
+The stable-branch automated gate reports safe error codes only and never prints environment values. It checks:
 
 - branch name, `VERCEL_BRANCH_URL`, and `NEXT_PUBLIC_SITE_URL` agree with the stable Preview;
 - all named Supabase Test values are present and the project ref is exactly `zkgvbxcanjuqbnvrnnmc`;
@@ -110,5 +110,11 @@ Read the Vercel build output for the first `Preview preflight blocked` code. It 
 - `test-supabase-migrations-pending`: compare the named route with the migration that creates it; apply only to Test after review.
 - `drive-*` or `google-picker-*`: check the Preview scope, API-key restriction, app ID, and the existing Test encryption key. Never rotate the encryption key to fix a missing value.
 - `player-*csp*`: restore the exact app/player origins above in the Preview CSP configuration; do not add a wildcard.
+
+## Database CI and migration changes
+
+The isolated database workflow builds a temporary Supabase project (`pixzerci`) from every active migration, normalizes only the known legacy migration filenames, and copies every `supabase/tests/*.test.sql` suite. A new migration is accepted only when it has a timestamped filename; unknown legacy names, duplicate migration versions, failed `db reset`, any failed/missing pgTAP suite, or a result/count mismatch must fail CI. Do not edit the workflow to pin a suite list or assertion total. The same job then runs the storage quota, Drive upload lease, and Drive rate-limit concurrency tests against that disposable local stack. It never links or connects to hosted Test or Production.
+
+When adding a migration, add its pgTAP coverage in the same PR where appropriate, run the isolated database workflow, and confirm the workflow log lists every suite and all concurrency checks. The `CI` workflow also runs on pushes to the stable integration branch so integration updates are validated independently of `main`.
 
 For rollback, revert the integration branch to the last known-good Preview commit and redeploy that branch. Keep Test data and the existing Drive encryption key unchanged. This changes no Production deployment, domain, credential, or protection.

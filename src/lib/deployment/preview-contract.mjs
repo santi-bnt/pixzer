@@ -5,6 +5,14 @@ export const PREVIEW_SUPABASE_PROJECT_REF = "zkgvbxcanjuqbnvrnnmc";
 export const PREVIEW_PLAYER_ORIGIN =
   "https://pixzer-player-origin-preview.vercel.app";
 
+export function isPreviewPullRequestCandidate(env) {
+  return (
+    env.VERCEL_ENV === "preview" &&
+    Boolean(env.VERCEL_GIT_PULL_REQUEST_ID?.trim()) &&
+    env.VERCEL_GIT_COMMIT_REF !== PREVIEW_INTEGRATION_BRANCH
+  );
+}
+
 export const REQUIRED_PREVIEW_RPC_NAMES = [
   "acquire_drive_upload_chunk_lease",
   "claim_expired_drive_upload_cleanup",

@@ -8,6 +8,7 @@ import {
   REQUIRED_PREVIEW_RPC_NAMES,
   REQUIRED_PREVIEW_TABLE_NAMES,
   getMissingSupabaseApiRoutes,
+  isPreviewPullRequestCandidate,
   validatePreviewEnvironment,
 } from "../../../src/lib/deployment/preview-contract.mjs";
 
@@ -63,6 +64,31 @@ test("blocks wrong branches, stale origins, missing credentials, and wrong proje
 test("does not block local, CI, or Production builds on Preview-only rules", () => {
   assert.deepEqual(validatePreviewEnvironment({ VERCEL_ENV: "production" }), []);
   assert.deepEqual(validatePreviewEnvironment({ NODE_ENV: "test" }), []);
+});
+
+test("marks feature-branch PR deployments as build candidates, not authenticated readiness", () => {
+  assert.equal(
+    isPreviewPullRequestCandidate({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_PULL_REQUEST_ID: "16",
+      VERCEL_GIT_COMMIT_REF: "codex/google-drive-picker-import-20270101",
+    }),
+    true,
+  );
+  assert.equal(
+    isPreviewPullRequestCandidate({
+      ...previewEnv,
+      VERCEL_GIT_PULL_REQUEST_ID: "16",
+    }),
+    false,
+  );
+  assert.equal(
+    isPreviewPullRequestCandidate({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "codex/google-drive-picker-import-20270101",
+    }),
+    false,
+  );
 });
 
 test("detects tables and RPCs missing from the Supabase PostgREST schema", () => {

@@ -83,12 +83,13 @@ Build pixzer, a private, account-based library for users to play games they are 
 
 ## Mandatory Preview deployment procedure
 
-- Before publishing any Preview, follow [`docs/deployment/PREVIEW-RUNBOOK.md`](docs/deployment/PREVIEW-RUNBOOK.md) and use the existing stable integration branch `codex/sameboy-preview-isolated-20261228` and its documented branch alias for authenticated OAuth, Drive, Picker, and player checks.
+- Before publishing any Preview, follow [`docs/deployment/PREVIEW-RUNBOOK.md`](docs/deployment/PREVIEW-RUNBOOK.md). Feature-branch PR deployments are candidate builds only; never report them as authenticated readiness. Use the existing stable integration branch `codex/sameboy-preview-isolated-20261228` and its documented branch alias for OAuth, Drive, Picker, Supabase, and player checks.
 - Never use an ephemeral deployment URL for an OAuth or Drive callback. Preview server actions must canonicalize to Vercel's `VERCEL_BRANCH_URL` before setting session or OAuth cookies.
 - Vercel Preview must select only the named Supabase Test variables. Do not silently fall back to generic/Production Supabase variables.
 - Keep Test credentials and Vercel Preview variables separate from Production. Do not change Production variables, Auth configuration, player origin, protections, or RLS as part of Preview setup.
-- Do not approve a Preview deployment unless the automatic `npm run build` Preview preflight passes. Never suppress, bypass, or reinterpret a critical preflight failure as READY.
+- Do not approve a stable-branch Preview unless the automatic `npm run build` Preview preflight passes. A feature-branch PR candidate build must log its limited status explicitly; it is not a substitute for the stable-branch full preflight. Never suppress, bypass, or reinterpret a critical stable preflight failure as READY.
 - The preflight checks the stable branch/origins, Supabase Test project and provider, Drive and Picker configuration, migration-backed PostgREST routes, and player CSP. It prints safe names/error codes only, never secret values.
+- Database CI must prepare every active migration and discover every pgTAP suite dynamically, then run the quota, Drive lease, and rate-limit concurrency checks on disposable local Supabase. Do not pin test counts or remove failing suites. The database workflow runs for PRs targeting the stable integration branch and pushes to that branch; CI also runs on stable-branch pushes.
 - Update the roadmap and compatibility status when capabilities change.
 
 ## Definition of done

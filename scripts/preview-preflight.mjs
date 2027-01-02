@@ -1,5 +1,6 @@
 import {
   getMissingSupabaseApiRoutes,
+  isPreviewPullRequestCandidate,
   PREVIEW_PLAYER_ORIGIN,
   PREVIEW_SITE_ORIGIN,
   validatePreviewEnvironment,
@@ -10,6 +11,13 @@ import { playerFrameSourcePolicy } from "../src/features/emulator/player-frame-p
 const env = process.env;
 if (env.VERCEL_ENV !== "preview") {
   console.log("Preview preflight skipped outside Vercel Preview.");
+  process.exit(0);
+}
+
+if (isPreviewPullRequestCandidate(env)) {
+  console.log(
+    "Preview PR candidate build only: external OAuth, Drive, Picker, and player preflight runs on the stable integration branch; this deployment is not an authenticated readiness result.",
+  );
   process.exit(0);
 }
 

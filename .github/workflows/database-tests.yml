@@ -2,6 +2,9 @@ name: Isolated database tests
 
 on:
   pull_request:
+    branches: [codex/sameboy-preview-isolated-20261228]
+  push:
+    branches: [codex/sameboy-preview-isolated-20261228]
   workflow_dispatch:
 
 permissions:
@@ -48,7 +51,7 @@ jobs:
           set -euo pipefail
           supabase --workdir "$SUPABASE_CI_WORKDIR" db reset --local --no-seed
 
-      - name: Run and verify all seven pgTAP suites
+      - name: Run and verify every pgTAP suite
         shell: bash
         run: |
           set -euo pipefail
@@ -61,14 +64,21 @@ jobs:
             echo "Supabase pgTAP failed; see complete output above." >&2
             exit "$status"
           fi
-          for suite in 0002_auth_rls.test.sql 0003_profile_provisioning.test.sql 0004_private_game_uploads.test.sql 0005_google_drive_storage.test.sql 0006_google_drive_upload_leases.test.sql 0007_drive_user_rate_limits.test.sql 0008_pixzer_test_keepalive.test.sql; do
+          mapfile -t suites < <(find supabase/tests -maxdepth 1 -type f -name '*.test.sql' -printf '%f\n' | sort)
+          if [[ "${#suites[@]}" -eq 0 ]]; then
+            echo "No pgTAP suites were found; refusing to report success." >&2
+            exit 1
+          fi
+          for suite in "${suites[@]}"; do
             if ! grep -E "${suite}.*\.\. ok$" "$log" >/dev/null; then
               echo "Missing successful pgTAP suite: ${suite}" >&2
               exit 1
             fi
           done
-          if ! grep -E 'Files=[[:space:]]*7,[[:space:]]*Tests=232' "$log" >/dev/null || ! grep -F 'Result: PASS' "$log" >/dev/null; then
-            echo "Expected seven suites and 232 executed assertions; summary was absent or different." >&2
+          summary="$(grep -Eo 'Files=[[:space:]]*[0-9]+' "$log" | tail -n 1 | tr -d '[:space:]' || true)"
+          suite_count="${summary#Files=}"
+          if [[ "$suite_count" != "${#suites[@]}" ]] || ! grep -Fq 'Result: PASS' "$log"; then
+            echo "pgTAP suite count/result mismatch: expected ${#suites[@]} suites, got ${summary:-no summary}; see output above." >&2
             exit 1
           fi
 
