@@ -16,6 +16,7 @@ import type {
 import {
   PLAYER_MAX_ROM_BYTES,
   PLAYER_MAX_SAVE_BYTES,
+  getConsolePlayerUnavailableMessage,
   parsePlayerFrameMessage,
   resolveConsolePlayerOrigin,
 } from "@/features/emulator/console-player-protocol.mjs";
@@ -1448,8 +1449,11 @@ export function ConsolePlayer({
       return;
     if (!playerOrigin) {
       transitionPhase("error", "launch-rejected-player-origin");
-      setError("This Preview is missing its isolated emulator player, so the game could not start.");
-      setTechnicalError("PIXZER_EMULATOR_PLAYER_ORIGIN is empty or invalid. No ROM download was requested.");
+      setError(getConsolePlayerUnavailableMessage(coreConfig.systemName));
+      const missingOrigin = directSameBoy
+        ? "PIXZER_SAMEBOY_PLAYER_ORIGIN or PIXZER_EMULATOR_PLAYER_ORIGIN"
+        : "PIXZER_EMULATOR_PLAYER_ORIGIN";
+      setTechnicalError(`${missingOrigin} is empty or invalid. No ROM download was requested.`);
       return;
     }
     if (

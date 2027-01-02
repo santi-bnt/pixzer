@@ -1,31 +1,10 @@
 import "server-only";
+import { resolveSafePixzerRequestOrigin } from "@/lib/supabase/site-origin.mjs";
 
 export function isSameOriginMutation(request: Request): boolean {
-  const suppliedOrigin = request.headers.get("origin");
-  const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  if (!suppliedOrigin || !configuredSiteUrl) return false;
-
-  try {
-    const supplied = new URL(suppliedOrigin);
-    const configured = new URL(configuredSiteUrl);
-    if (
-      supplied.origin === configured.origin &&
-      supplied.username === "" &&
-      supplied.password === ""
-    ) {
-      return true;
-    }
-
-    const vercelUrl = process.env.VERCEL_URL;
-    return Boolean(
-      vercelUrl &&
-        supplied.origin === new URL(`https://${vercelUrl}`).origin &&
-        supplied.username === "" &&
-        supplied.password === "",
-    );
-  } catch {
-    return false;
-  }
+  return Boolean(
+    resolveSafePixzerRequestOrigin(request.headers.get("origin"), process.env),
+  );
 }
 
 export function privateJson(

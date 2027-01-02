@@ -3,15 +3,17 @@ import { getAuthorizedUser } from "@/lib/supabase/user";
 import { getGoogleDriveConfig, isGoogleDriveSelectedAndEnabled } from "@/lib/google-drive/server";
 import { buildDriveAuthorizationUrl, createDriveOAuthParameters } from "@/lib/google-drive/oauth-flow.mjs";
 import { consumeDriveRateLimit, driveRateLimitResponse } from "@/lib/google-drive/rate-limit";
+import { resolvePixzerSiteOrigin } from "@/lib/supabase/site-origin.mjs";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request): Promise<Response> {
+  const siteOrigin = resolvePixzerSiteOrigin(process.env) ?? new URL(request.url).origin;
   const user = await getAuthorizedUser();
-  if (!user) return NextResponse.redirect(new URL("/login?next=%2Flibrary", process.env.NEXT_PUBLIC_SITE_URL ?? "https://pixzer.vercel.app"));
+  if (!user) return NextResponse.redirect(new URL("/login?next=%2Flibrary", siteOrigin));
   const config = getGoogleDriveConfig();
   if (!config || !isGoogleDriveSelectedAndEnabled()) {
-    return NextResponse.redirect(new URL("/library?drive=unavailable", process.env.NEXT_PUBLIC_SITE_URL ?? "https://pixzer.vercel.app"));
+    return NextResponse.redirect(new URL("/library?drive=unavailable", siteOrigin));
   }
   const rateLimit = await consumeDriveRateLimit(user.id, "drive_oauth_start");
   const rateLimitFailure = driveRateLimitResponse(rateLimit);

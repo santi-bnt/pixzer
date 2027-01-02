@@ -158,7 +158,7 @@ function EditGameTitle({ game }: { game: LibraryGame }) {
         <input className="min-h-10 min-w-0 flex-1 rounded-lg border border-token bg-surface-soft px-3 text-sm" id={`game-title-${game.id}`} maxLength={160} onChange={(event) => setTitle(event.currentTarget.value)} value={title} />
         <button className="min-h-10 rounded-lg bg-accent px-3 text-sm font-semibold text-[var(--accent-contrast)] disabled:opacity-50" disabled={busy || !title.trim()} onClick={() => void save()} type="button">{busy ? "Saving…" : "Save"}</button>
         <button className="min-h-10 rounded-lg border border-token px-3 text-sm" onClick={() => { setTitle(game.title); setSelectedCover(game.coverImageId); setOpen(false); setError(false); }} type="button">Cancel</button>
-        {game.storageProvider === "google_drive" && <button className="min-h-10 rounded-lg border border-token px-3 text-sm" disabled={renameBusy} onClick={() => void renameInDrive()} type="button">{renameBusy ? "Renaming…" : "Rename file in Drive"}</button>}
+        {game.storageProvider === "google_drive" && !game.driveImported && <button className="min-h-10 rounded-lg border border-token px-3 text-sm" disabled={renameBusy} onClick={() => void renameInDrive()} type="button">{renameBusy ? "Renaming…" : "Rename file in Drive"}</button>}
         <button className="min-h-10 rounded-lg border border-token px-3 text-sm" disabled={coverBusy} onClick={() => void findCovers()} type="button">{coverBusy ? "Searching…" : "Find a cover"}</button>
         {covers.map((cover) => <button aria-pressed={selectedCover === cover.id} className={`flex min-h-16 items-center gap-3 rounded-lg border p-2 text-left text-xs ${selectedCover === cover.id ? "border-accent" : "border-token"}`} key={cover.id} onClick={() => setSelectedCover(cover.id)} type="button"><Image alt="" className="h-14 w-10 rounded object-cover" height={56} src={`https://images.igdb.com/igdb/image/upload/t_cover_small/${cover.id}.jpg`} width={40} /><span><strong className="block">{cover.title}</strong><span>{cover.platforms.join(", ")}</span></span></button>)}
         {coverUnavailable && <span className="w-full text-xs text-muted" role="status">Cover search is unavailable. The console artwork remains as a fallback.</span>}
@@ -184,7 +184,7 @@ export function GameLibraryGrid({ games }: { games: LibraryGame[] }) {
           </div>
           <div className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-subtle">
             <span>{(game.sizeBytes / 1_000_000).toFixed(1)} MB</span><span aria-hidden="true">·</span>
-            <span>{game.storageProvider === "google_drive" ? "Stored in Google Drive" : "Stored in private storage"}</span><span aria-hidden="true">·</span>
+            <span>{game.driveImported ? "Linked from Google Drive" : game.storageProvider === "google_drive" ? "Stored in Google Drive" : "Stored in private storage"}</span><span aria-hidden="true">·</span>
             <span>{game.storageProvider === "google_drive" ? "Experimental player · validation pending" : "Not playable yet"}</span>
           </div>
           <EditGameTitle game={game} key={`${game.id}:${game.title}`} />
@@ -205,14 +205,17 @@ function DriveDelete({ game }: { game: LibraryGame }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   async function remove() {
-    if (!window.confirm(`Delete “${game.title}” from your Google Drive and pixzer library?`)) return;
+    if (!window.confirm(game.driveImported
+      ? `Remove “${game.title}” from your pixzer library? The original file will stay unchanged in Google Drive.`
+      : `Delete “${game.title}” from your Google Drive and pixzer library?`)) return;
     setBusy(true); setError(false);
     try {
       const response = await fetch(`/api/games/${encodeURIComponent(game.id)}/delete`, { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json" }, body: "{}" });
       const result: unknown = await response.json().catch(() => null);
-      if (!response.ok || !result || typeof result !== "object" || !("deleted" in result) || result.deleted !== true) throw new Error("delete-failed");
+      if (!response.ok || !result || typeof result !== "object" || !("deleted" in result) || result.deleted !== true ||
+          (game.driveImported && (!("originalPreserved" in result) || result.originalPreserved !== true))) throw new Error("delete-failed");
       router.refresh();
     } catch { setError(true); } finally { setBusy(false); }
   }
-  return <span><button className="min-h-10 rounded-lg border border-token px-3 text-sm text-muted hover:border-accent hover:text-accent disabled:opacity-50" disabled={busy} onClick={() => void remove()} type="button">{busy ? "Deleting…" : "Delete"}</button>{error && <span className="ml-2 text-xs text-accent" role="alert">Delete failed.</span>}</span>;
+  return <span><button className="min-h-10 rounded-lg border border-token px-3 text-sm text-muted hover:border-accent hover:text-accent disabled:opacity-50" disabled={busy} onClick={() => void remove()} type="button">{busy ? "Removing…" : game.driveImported ? "Remove from library" : "Delete"}</button>{error && <span className="ml-2 text-xs text-accent" role="alert">Delete failed.</span>}</span>;
 }

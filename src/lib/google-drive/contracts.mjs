@@ -116,3 +116,15 @@ export function isOwnedDriveGameMetadata(value, expected) {
   if (!expected || typeof expected !== "object" || !isDriveOwnedUploadMetadata(value, expected)) return false;
   return !expected.providerChecksum || value.md5Checksum.toLowerCase() === expected.providerChecksum.toLowerCase();
 }
+
+/** Metadata proof for files explicitly selected through Google Picker. */
+export function isOwnedDriveImportMetadata(value, expected) {
+  if (!expected || typeof expected !== "object" || !isDriveFileMetadata(value, expected.sizeBytes) ||
+      value.id !== expected.fileId || value.name !== expected.fileName ||
+      typeof value.md5Checksum !== "string" || value.md5Checksum.toLowerCase() !== expected.providerChecksum?.toLowerCase() ||
+      typeof expected.permissionId !== "string" || !Array.isArray(value.owners) ||
+      !value.owners.some((owner) => owner && typeof owner === "object" && owner.permissionId === expected.permissionId) ||
+      !value.capabilities || typeof value.capabilities !== "object" || value.capabilities.canDownload !== true ||
+      (typeof value.mimeType === "string" && value.mimeType.startsWith("application/vnd.google-apps."))) return false;
+  return true;
+}

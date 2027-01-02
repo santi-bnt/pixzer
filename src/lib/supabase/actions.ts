@@ -6,6 +6,7 @@ import { getPasswordSignInOutcome } from "@/features/auth/fragment-flow.mjs";
 import { buildSupabaseGoogleOAuthOptions } from "@/features/auth/oauth-error-flow.mjs";
 import { safeNextPath } from "@/features/auth/safe-next";
 import { getSupabasePublicConfig } from "@/lib/supabase/config";
+import { resolveSafePixzerRequestOrigin } from "@/lib/supabase/site-origin.mjs";
 import { buildPasswordSignInDiagnostic } from "@/lib/supabase/password-sign-in-diagnostics.mjs";
 import { createClient } from "@/lib/supabase/server";
 
@@ -143,34 +144,7 @@ export async function signInWithPasswordAction(
 }
 
 function getSafeOrigin(originHeader: string | null): string | null {
-  if (!originHeader) return null;
-
-  try {
-    const origin = new URL(originHeader);
-    const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
-    const isSecure = origin.protocol === "https:";
-    const isLocalHttp =
-      origin.protocol === "http:" && localHosts.has(origin.hostname);
-
-    if (origin.username || origin.password || (!isSecure && !isLocalHttp)) {
-      return null;
-    }
-
-    const configuredOrigins = [process.env.NEXT_PUBLIC_SITE_URL]
-      .filter((value): value is string => Boolean(value))
-      .map((value) => new URL(value).origin);
-    if (process.env.VERCEL_URL) {
-      configuredOrigins.push(
-        new URL(`https://${process.env.VERCEL_URL}`).origin,
-      );
-    }
-
-    const isConfigured = configuredOrigins.includes(origin.origin);
-    const isLocalDevelopment = isLocalHttp && configuredOrigins.length === 0;
-    return isConfigured || isLocalDevelopment ? origin.origin : null;
-  } catch {
-    return null;
-  }
+  return resolveSafePixzerRequestOrigin(originHeader, process.env);
 }
 
 /** Start Google OAuth with the request-bound PKCE cookie and a fixed callback route. */

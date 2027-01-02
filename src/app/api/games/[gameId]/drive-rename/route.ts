@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createPrivilegedSupabaseClient } from "@/lib/supabase/admin";
 import { decryptRefreshToken, driveApiRequest, getGoogleDriveConfig, refreshDriveAccessToken } from "@/lib/google-drive/server";
 import { isOwnedDriveGameMetadata } from "@/lib/google-drive/contracts.mjs";
+import { isImportedDriveObjectKey } from "@/lib/google-drive/import.mjs";
 import { driveRateLimitResponse, consumeDriveRateLimit } from "@/lib/google-drive/rate-limit";
 import { isJsonRequest, isSameOriginMutation } from "@/lib/r2/route-security";
 import { isValidUploadId } from "@/lib/r2/upload-validation.mjs";
@@ -39,10 +40,13 @@ export async function POST(request: Request, context: { params: Promise<{ gameId
   if (!admin || !config) return NextResponse.json({ error: "drive-storage-unavailable" }, { status: 503 });
   try {
     const { data: game, error } = await supabase.from("games")
-      .select("id,user_id,file_name,title,storage_provider,provider_file_id,provider_account_id,provider_checksum,size_bytes")
+      .select("id,user_id,file_name,title,storage_provider,provider_file_id,provider_account_id,provider_checksum,size_bytes,object_key")
       .eq("id", gameId).eq("user_id", user.id).maybeSingle();
     if (error || !game || game.storage_provider !== "google_drive" || !game.provider_file_id || !game.provider_account_id || !game.provider_checksum) {
       return NextResponse.json({ error: "game-not-found" }, { status: 404 });
+    }
+    if (isImportedDriveObjectKey(game.object_key, user.id, game.provider_file_id)) {
+      return NextResponse.json({ error: "imported-drive-file-cannot-be-renamed" }, { status: 409 });
     }
     const nextName = safeName(baseName, game.file_name);
     if (!nextName) return NextResponse.json({ error: "invalid-name" }, { status: 400 });

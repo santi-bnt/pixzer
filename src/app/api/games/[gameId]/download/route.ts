@@ -5,7 +5,8 @@ import { isOwnedGameObjectKey, isValidUploadId } from "@/lib/r2/upload-validatio
 import { createClient } from "@/lib/supabase/server";
 import { createPrivilegedSupabaseClient } from "@/lib/supabase/admin";
 import { getAuthorizedUser } from "@/lib/supabase/user";
-import { isOwnedDriveGameMetadata } from "@/lib/google-drive/contracts.mjs";
+import { isOwnedDriveGameMetadata, isOwnedDriveImportMetadata } from "@/lib/google-drive/contracts.mjs";
+import { isImportedDriveObjectKey } from "@/lib/google-drive/import.mjs";
 import { createIntegrityCheckedDriveStream, fetchDriveMedia } from "@/lib/google-drive/download.mjs";
 import { consumeDriveRateLimit, driveRateLimitResponse } from "@/lib/google-drive/rate-limit";
 
@@ -121,15 +122,20 @@ export async function GET(
       const metadata: unknown = await metadataResponse.json().catch(() => null);
       if (!metadataResponse.ok || typeof metadata !== "object" || metadata === null) return unavailable(404);
       stage = "drive-metadata-validation";
-      if (!isOwnedDriveGameMetadata(metadata, {
+      const expected = {
         sizeBytes: Number(data.size_bytes),
         fileName: data.file_name,
         gameId,
         permissionId: data.provider_account_id,
         fileId: data.provider_file_id,
-        providerChecksum: data.provider_checksum ?? undefined,
+        providerChecksum: String(data.provider_checksum ?? ""),
         requireCanDownload: true,
-      })) return unavailable(404);
+      };
+      const imported = isImportedDriveObjectKey(data.object_key, user.id, data.provider_file_id);
+      const validDriveFile = imported
+        ? isOwnedDriveImportMetadata(metadata, expected)
+        : isOwnedDriveGameMetadata(metadata, expected);
+      if (!validDriveFile) return unavailable(404);
       stage = "drive-media-request";
       const media = await fetchDriveMedia(fetch, accessToken, data.provider_file_id);
       if (!media.ok || !media.body) {

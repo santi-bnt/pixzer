@@ -3,6 +3,7 @@ import "server-only";
 import { decryptDriveSecretWithKeyring, encryptDriveSecret } from "@/lib/google-drive/crypto.mjs";
 import type { EncryptedDriveSecret } from "@/lib/google-drive/crypto.mjs";
 import { GOOGLE_DRIVE_FILE_SCOPE } from "@/lib/google-drive/contracts.mjs";
+import { resolvePixzerSiteOrigin } from "@/lib/supabase/site-origin.mjs";
 
 export type GoogleDriveConfig = {
   clientId: string;
@@ -11,6 +12,15 @@ export type GoogleDriveConfig = {
   encryptionKey: string;
   previousEncryptionKey: string | null;
 };
+
+export type GooglePickerConfig = { apiKey: string; appId: string };
+
+export function getGooglePickerConfig(): GooglePickerConfig | null {
+  const apiKey = process.env.GOOGLE_PICKER_API_KEY?.trim();
+  const appId = process.env.GOOGLE_PICKER_APP_ID?.trim();
+  if (!apiKey || apiKey.length > 256 || !appId || !/^\d{1,24}$/.test(appId)) return null;
+  return { apiKey, appId };
+}
 
 export function isGoogleDriveSelectedAndEnabled(): boolean {
   return (process.env.PIXZER_GAME_STORAGE_PROVIDER ?? "google_drive") === "google_drive" &&
@@ -27,7 +37,7 @@ export function getGoogleDriveConfig(): GoogleDriveConfig | null {
   const clientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim();
   const encryptionKey = process.env.GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY?.trim();
   const previousEncryptionKey = process.env.GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY_PREVIOUS?.trim() || null;
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  const siteUrl = resolvePixzerSiteOrigin(process.env);
   if (!clientId || !clientSecret || !encryptionKey || !siteUrl) return null;
 
   try {

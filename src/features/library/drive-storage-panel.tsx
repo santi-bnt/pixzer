@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { DriveUploadForm } from "@/features/library/drive-upload-form";
+import { DriveImportPicker } from "@/features/library/drive-import-picker";
 
 type DriveStatus = {
   connected: boolean;
@@ -32,13 +33,19 @@ export function DriveStoragePanel({
   oauthResult,
   showUpload = false,
   uploadsEnabled = false,
+  showImport = false,
   userId,
+  pickerApiKey = null,
+  pickerAppId = null,
 }: {
   enabled: boolean;
   oauthResult?: "connected" | "failed" | "consent-required";
   showUpload?: boolean;
   uploadsEnabled?: boolean;
+  showImport?: boolean;
   userId?: string;
+  pickerApiKey?: string | null;
+  pickerAppId?: string | null;
 }) {
   const [status, setStatus] = useState<DriveStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -81,7 +88,7 @@ export function DriveStoragePanel({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold" id="drive-storage-heading">Your Google Drive</h2>
-          <p className="mt-1 text-sm text-muted">Files stay in the Drive account you connect. pixzer requests access only to files it creates.</p>
+          <p className="mt-1 text-sm text-muted">Files stay in the Drive account you connect. pixzer requests access only to files it creates or you explicitly select.</p>
         </div>
         {!enabled || status?.configured === false ? (
           <button className="min-h-11 rounded-xl border border-token px-4 text-sm font-semibold text-muted" type="button" disabled>
@@ -118,6 +125,7 @@ export function DriveStoragePanel({
           <p className="mt-1 text-xs text-subtle">pixzer also enforces a 900 MB game-library limit. Drive space is shared with your other Google services.</p>
         </div>
       )}
+      {showImport && status?.connected && <DriveImportPicker apiKey={pickerApiKey} appId={pickerAppId} enabled={enabled} />}
       {showUpload && !uploadsEnabled && <p className="text-sm text-muted">Game uploads are currently disabled.</p>}
       {showUpload && uploadsEnabled && status?.connected && userId && <DriveUploadForm onUploaded={refresh} userId={userId} />}
       {showUpload && uploadsEnabled && status?.connected && !userId && <p className="text-sm text-muted">A verified invited session is required before adding games.</p>}

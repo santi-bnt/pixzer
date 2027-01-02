@@ -14,7 +14,9 @@ export type DriveRateLimitAction =
   | "drive_delete"
   | "drive_disconnect"
   | "drive_oauth_start"
-  | "drive_oauth_callback";
+  | "drive_oauth_callback"
+  | "drive_picker_token"
+  | "drive_import";
 
 export type DriveRateLimitResult =
   | { kind: "allowed"; remaining: number }
